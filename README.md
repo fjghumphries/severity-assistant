@@ -6,7 +6,7 @@ or team; the app generates and maintains the OpenPipeline pipeline for Dynatrace
 
 [![The Rules screen with All profiles selected: every rule and exception across profiles, with filters, and each severity as a coloured chip, fixed or by value such as Critical >= 70, Major >= 60](rules_screenshot.png)](rules_screenshot.png)
 
-> **Field created and maintained, not a supported Dynatrace product.** Use a non-production tenant first. Questions
+> **Evaluation build, not a supported Dynatrace product.** Use a non-production tenant first. Questions
 > and feedback go to this repository's issues.
 
 ## Why this app?
@@ -41,27 +41,27 @@ generates the pipeline from them:
 
 ### An example
 
-Northwind Energy is a large energy company with very different businesses under one roof: **Trading**,
-**Upstream**, **Mobility** and more. They all run on Dynatrace, and the same kinds of alerts fire in all of
-them. A failure rate that climbs to 10% means something different in each. On the trading platform it can
-put real money at risk within minutes. On the EV charging network it is a poor experience for drivers.
-On an internal reporting tool it can wait for the morning.
+**Acme Corporation** is a multi-business company with four business units: **Retail**, **Payments**,
+**Logistics** and **Corporate IT**. The same detectors fire everywhere, such as "Failure rate increase" and
+"CPU saturation", and every event arrives with the severity its detector gave it. In ServiceNow, a slow HR
+portal opens the same priority-1 incident as a payment outage, and the on-call teams learn to ignore them.
 
-Yet an alert arrives with the severity its detector gave it, the same for everyone. So either everything
-looks urgent, or the on-call teams learn to ignore it.
+Acme's **Dynatrace admin team** fixes this in one place. They keep one profile per business unit, with a
+rule per detector and exceptions on the `Application` and `Stage` labels. The other teams ask the admin team
+for a change; the admin team edits one profile, and no other business unit is touched.
 
-With Severity Assistant, each business tells the app what matters to it, in its own terms:
+| Application (business unit) | Production | Non-production |
+|---|---|---|
+| **Payment Gateway** (Payments) | Failure rate >= 2% Critical, >= 1% Major | Informational |
+| **Checkout** (Retail) | Failure rate >= 5% Critical, >= 2% Major | Informational |
+| **Warehouse Management** (Logistics) | Failure rate >= 10% Major, >= 5% Minor (never Critical: no direct customer impact) | Informational |
+| **HR Portal** (Corporate IT) | Failure rate >= 20% Minor | Informational |
 
-- **Trading:** a failure rate of 5% is already the top severity.
-- **Mobility:** the charging network and the fuel-card services are high severity from 10%; non critical
-  back-office tools are not.
-- **Upstream:** production sites get the top severity from 20%; office tools stay low.
-- **Anywhere:** test environments are always the lowest severity.
-
-The app turns this into the pipeline that sets the severity on every event. Notifications, workflows and
-ticket priorities that read the severity then follow it: the right people are called for the right
-things, with less noise for everyone else. Each business can own its rules in its own profile, so a
-change in Trading never touches Upstream.
+A Dynatrace problem takes the severity of its most severe event, and a workflow reads it to set the
+ServiceNow priority: Critical pages on-call as a P1 incident, Major opens a P2, Minor opens a P3 ticket, and
+Warning and Informational open nothing. The workflow itself is not part of this app; the app's job is to make
+the severity worth acting on. The same 8% failure rate opens a P2 for Warehouse Management, a P1 for Checkout,
+and nothing for the HR Portal's test environment.
 
 This separates **detection** from **severity policy**: detect the failure-rate condition once, then
 decide how serious it is according to the business, the service, the environment and the measured value.
@@ -90,9 +90,9 @@ Rules and the label mapping live in the app's own state, not in a Grail lookup t
 *compiled artifact*, regenerated from them. Each processor carries a plain-language description in
 OpenPipeline, for example:
 
-> Severity Assistant: exception #2 - set severity from a number in the event description (>=5 -> 1,
+> Severity Assistant: exception #2 - set severity from a number in the event description (>=2 -> 1,
 > below that, no severity from this rule) for events named "Failure rate increase" when Business Unit =
-> Trading
+> Payments
 
 ### Severity by value and your own anomaly detectors
 
@@ -179,7 +179,7 @@ Settings, so the next publish does not overwrite it.
 
 **Cost.** Using the app consumes query capacity: it queries events when you open it. The rule
 screens and label fill rates look at the last two hours; the Validate screen looks at 24 hours by default
-(a few GB scanned on a busy tenant) and offers other windows. Shouldn't amount to much
+(a few GB scanned on a busy tenant) and offers other windows.
 
 The app id is `my.severity.assistant`.
 
