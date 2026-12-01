@@ -1,4 +1,9 @@
 import { getConditions, isException, Rule } from "../types/rule";
+import {
+  eventTargetKey,
+  matchOf,
+  MIN_PATTERN_LENGTH,
+} from "../rules/eventNameMatch";
 import { boundsProblem } from "../rules/bounds";
 import { RoleRegistry } from "../types/registry";
 
@@ -104,18 +109,14 @@ export function validateRule(
     }
   }
 
-  if (
-    rule.rule_type === "keyed" &&
-    !isException(rule) &&
-    rule.event_name !== null &&
-    rule.event_name_match === "contains"
-  ) {
-    // Keyed Defaults compile into an exact-match inline lookup, which cannot do "contains";
-    // without this check the rule would silently match only the literal text.
-    issues.push({
-      field: "event_name_match",
-      message: `${prefix}: "contains" is not supported on a rule with a fixed severity (it would only match the exact name). Use "is exactly", or add it as an exception.`,
-    });
+  if (rule.event_name !== null && matchOf(rule) !== "exact") {
+    // A pattern shorter than this would match almost every event, which is never what was meant.
+    if (rule.event_name.trim().length < MIN_PATTERN_LENGTH) {
+      issues.push({
+        field: "event_name",
+        message: `${prefix}: a "${matchOf(rule) === "startsWith" ? "starts with" : "contains"}" pattern needs at least ${MIN_PATTERN_LENGTH} characters, or it would match almost every event.`,
+      });
+    }
   }
 
   if (rule.rule_type === "keyed") {
@@ -174,8 +175,11 @@ export function findDuplicateRules(rules: Rule[]): ValidationIssue[] {
       .sort()
       .join("&");
     const target =
-      rule.event_name ??
-      (rule.detector_id !== null ? `detector:${rule.detector_id}` : "<any>");
+      rule.event_name !== null
+        ? eventTargetKey(rule)
+        : rule.detector_id !== null
+          ? `detector:${rule.detector_id}`
+          : "<any>";
     const key = `${target}::${conditions}`;
 
     const existing = seen.get(key);
@@ -208,7 +212,7 @@ export function findDuplicateDefaultTargets(rules: Rule[]): ValidationIssue[] {
 
     const target =
       rule.event_name !== null
-        ? `event:${rule.event_name}`
+        ? eventTargetKey(rule)
         : rule.detector_id !== null
           ? `detector:${rule.detector_id}`
           : "<any>";

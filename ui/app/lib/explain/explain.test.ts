@@ -54,6 +54,24 @@ const input = (labels: Record<string, string>, eventName = "CPU") => ({
   labels,
 });
 
+describe("explain with an event-name pattern", () => {
+  it("a starts-with rule applies to a name that carries a host, ignoring case", () => {
+    const pattern: Rule = {
+      ...def("p", "cpu custom alert detected on ", "2"),
+      event_name_match: "startsWith",
+    };
+    const r = explain(
+      [pattern],
+      registry(),
+      input({}, "CPU Custom Alert detected on tomcat-frontend01 :dev"),
+    );
+    expect(r.severity).toBe("2");
+    expect(r.source).toBe("default");
+    const miss = explain([pattern], registry(), input({}, "Disk full"));
+    expect(miss.severity).toBeNull();
+  });
+});
+
 describe("explain", () => {
   it("uses the default when no exception matches", () => {
     const r = explain(

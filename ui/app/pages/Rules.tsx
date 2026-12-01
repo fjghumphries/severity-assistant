@@ -20,8 +20,9 @@ import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import { simulate } from "../lib/simulate/simulate";
 import { isException, Rule } from "../lib/types/rule";
 import { RulesTree } from "./rules/RulesTree";
-import { ExplainPanel } from "./rules/ExplainPanel";
 import { useDetectorNameLookup } from "./rules/shared";
+import { staleDetectorRules } from "../lib/rules/staleDetectors";
+import { Notice } from "../components/Notice";
 
 /**
  * Rules tab (D19): split into a **Defaults** sub-tab (target-only rules, zero role conditions)
@@ -55,8 +56,14 @@ export const Rules = () => {
     () => deriveEventCatalogue(discoveryRows),
     [discoveryRows],
   );
-  const { detectors } = useAnomalyDetectors();
-  const detectorName = useDetectorNameLookup(detectors);
+  const {
+    detectors,
+    isLoading: detectorsLoading,
+    error: detectorsError,
+  } = useAnomalyDetectors();
+  const detectorsReadable = !detectorsLoading && detectorsError === undefined;
+  const detectorName = useDetectorNameLookup(detectors, detectorsReadable);
+  const staleRules = staleDetectorRules(rules, detectors, detectorsReadable);
 
   const counts = useMemo(() => {
     const enabled = rules.filter((r) => r.enabled);
@@ -147,6 +154,29 @@ export const Rules = () => {
         }
       />
 
+      {detectorsError !== undefined && (
+        <Notice tone="warning" title="Could not read your anomaly detectors">
+          Detector names are not shown, and rules whose detector was deleted
+          cannot be flagged. Reading them needs settings:objects:read on
+          builtin:davis.anomaly-detectors (see the README policy).
+        </Notice>
+      )}
+      {staleRules.length > 0 && (
+        <Notice
+          tone="warning"
+          title={`${staleRules.length} rule${staleRules.length === 1 ? "" : "s"} target${staleRules.length === 1 ? "s" : ""} a detector that no longer exists`}
+        >
+          They match no events: the detector was deleted, or re-created under a
+          new id. Edit each one and choose the detector it should use now, or
+          delete it. Affected:{" "}
+          {staleRules
+            .slice(0, 5)
+            .map((r) => r.name)
+            .join(", ")}
+          {staleRules.length > 5 ? `, and ${staleRules.length - 5} more` : ""}.
+        </Notice>
+      )}
+
       {/* One quiet line instead of a row of tiles: what the rules cover, and anything switched off. */}
       {coverage?.estimable && (
         <Text>
@@ -168,20 +198,14 @@ export const Rules = () => {
         </Text>
       )}
 
-      <ExplainPanel
-        rules={rules}
-        registry={registry}
-        eventCatalogue={eventCatalogue}
-        discoveryRows={discoveryRows}
-        detectors={detectors}
-      />
-
       <RulesTree
         rules={rules}
         registry={registry}
         detectorName={detectorName}
         eventCatalogue={eventCatalogue}
+        discoveryRows={discoveryRows}
         detectors={detectors}
+        detectorsReadable={detectorsReadable}
         persist={persist}
       />
     </Flex>

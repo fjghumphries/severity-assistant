@@ -22,7 +22,9 @@ export function describeTarget(rule: Rule): string {
   if (rule.event_name !== null) {
     return rule.event_name_match === "contains"
       ? `events whose name contains "${rule.event_name}"`
-      : `events named "${rule.event_name}"`;
+      : rule.event_name_match === "startsWith"
+        ? `events whose name starts with "${rule.event_name}"`
+        : `events named "${rule.event_name}"`;
   }
   if (rule.detector_id !== null) {
     return `events from the anomaly detector in rule "${rule.name}"`;

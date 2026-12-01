@@ -12,6 +12,7 @@
  */
 
 import { isException, Rule } from "../types/rule";
+import { eventTargetKey, matchOf, type EventNameMatch } from "./eventNameMatch";
 
 export type TargetKind = "event" | "detector";
 
@@ -19,8 +20,10 @@ export interface TargetGroup {
   /** Stable across renders: `event:<name>` or `detector:<objectId>`. */
   key: string;
   kind: TargetKind;
-  /** The event name or the detector's objectId. */
+  /** The event name (or its pattern text) or the detector's objectId. */
   target: string;
+  /** How an event-name target is matched; absent for a detector. */
+  match?: EventNameMatch;
   /** The rule for this target, or null when only exceptions exist (an orphan). */
   default: Rule | null;
   /** Exceptions on this target in their global order, which is also their precedence: the last
@@ -36,7 +39,12 @@ export interface RuleTree {
 
 const keyOf = (
   rule: Rule,
-): { key: string; kind: TargetKind; target: string } | null => {
+): {
+  key: string;
+  kind: TargetKind;
+  target: string;
+  match?: EventNameMatch;
+} | null => {
   if (rule.detector_id !== null) {
     return {
       key: `detector:${rule.detector_id}`,
@@ -46,9 +54,10 @@ const keyOf = (
   }
   if (rule.event_name !== null) {
     return {
-      key: `event:${rule.event_name}`,
+      key: eventTargetKey(rule),
       kind: "event",
       target: rule.event_name,
+      match: matchOf(rule),
     };
   }
   return null;
@@ -62,7 +71,7 @@ const byOrder = (a: Rule, b: Rule): number => (a.order ?? 0) - (b.order ?? 0);
  */
 export function groupRules(
   rules: Rule[],
-  label: (g: Pick<TargetGroup, "kind" | "target">) => string,
+  label: (g: Pick<TargetGroup, "kind" | "target" | "match">) => string,
 ): RuleTree {
   const map = new Map<string, TargetGroup>();
   const anyEvent: Rule[] = [];

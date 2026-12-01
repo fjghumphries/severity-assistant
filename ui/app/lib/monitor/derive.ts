@@ -313,9 +313,15 @@ export function toDiscoveryRows(rows: MonitorRow[]): DiscoveryRow[] {
     const severity = r["sa.source"]
       ? (r["sa.original_severity"] ?? null)
       : (r["event.severity"] ?? null);
-    const k = [r["event.name"], r.bu, r.app, r.tier, r.stage, severity].join(
-      "\u0001",
-    );
+    const k = [
+      r["event.name"],
+      r.detector,
+      r.bu,
+      r.app,
+      r.tier,
+      r.stage,
+      severity,
+    ].join("\u0001");
     const e = map.get(k);
     if (e) e.c += r.c;
     else {
@@ -326,6 +332,7 @@ export function toDiscoveryRows(rows: MonitorRow[]): DiscoveryRow[] {
         tier: r.tier,
         stage: r.stage,
         "event.severity": severity,
+        detector: r.detector,
         c: r.c,
       });
     }

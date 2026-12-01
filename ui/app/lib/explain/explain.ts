@@ -10,6 +10,7 @@
  */
 
 import type { RoleRegistry } from "../types/registry";
+import { eventNameMatches } from "../rules/eventNameMatch";
 import {
   effectiveEventNameMatch,
   getConditions,
@@ -55,11 +56,10 @@ const labelOf = (registry: RoleRegistry, role: string): string =>
 
 function targetFits(rule: Rule, input: ExplainInput): string | null {
   if (rule.event_name !== null) {
-    const hit =
-      effectiveEventNameMatch(rule) === "contains"
-        ? input.eventName.includes(rule.event_name)
-        : input.eventName === rule.event_name;
-    return hit ? null : `the event name is not "${rule.event_name}"`;
+    const match = effectiveEventNameMatch(rule);
+    return eventNameMatches(match, rule.event_name, input.eventName)
+      ? null
+      : `the event name does not ${match === "exact" ? "equal" : match === "startsWith" ? "start with" : "contain"} "${rule.event_name}"`;
   }
   if (rule.detector_id !== null) {
     return input.detectorId === rule.detector_id

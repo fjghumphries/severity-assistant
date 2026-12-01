@@ -16,6 +16,7 @@
  *    blast radius, since a problem takes the most severe of its events.
  */
 
+import { eventNameMatches } from "../rules/eventNameMatch";
 import { KNOWN_FIELD_TO_COLUMN } from "../queries/derive";
 
 const ROLE_TO_COLUMN: Record<string, RoleColumn> = {
@@ -119,11 +120,8 @@ function matchesRow(e: EvaluableRule, row: DiscoveryRow): boolean {
   const target = e.rule.event_name;
   if (target !== null) {
     const name = row["event.name"];
-    const hit =
-      effectiveEventNameMatch(e.rule) === "contains"
-        ? name.includes(target)
-        : name === target;
-    if (!hit) return false;
+    if (!eventNameMatches(effectiveEventNameMatch(e.rule), target, name))
+      return false;
   }
   return e.checks.every(
     ([column, expected]) => (row[column] ?? "") === expected,

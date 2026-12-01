@@ -119,7 +119,7 @@ export function describeConditions(rule: Rule, ctx: SummaryContext): string {
     );
   else if (rule.event_name) {
     parts.push(
-      `Event ${rule.event_name_match === "contains" ? "contains" : "is"} "${rule.event_name}"`,
+      `Event ${rule.event_name_match === "contains" ? "contains" : rule.event_name_match === "startsWith" ? "starts with" : "is"} "${rule.event_name}"`,
     );
   } else parts.push("Any event");
   for (const c of getConditions(rule)) {

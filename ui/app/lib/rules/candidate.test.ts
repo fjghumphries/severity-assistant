@@ -131,6 +131,40 @@ describe("buildCandidate", () => {
   });
 });
 
+describe("event-name match type", () => {
+  it("stores a pattern's match type, and nothing for an exact name", () => {
+    const pattern = build(
+      values({
+        eventName: "CPU Custom Alert detected on ",
+        eventNameMatch: "startsWith",
+      }),
+    );
+    expect(pattern.ok).toBe(true);
+    if (pattern.ok)
+      expect(pattern.candidate.event_name_match).toBe("startsWith");
+    const exact = build(values({ eventNameMatch: "exact" }));
+    expect(exact.ok).toBe(true);
+    if (exact.ok) expect(exact.candidate.event_name_match).toBeNull();
+  });
+
+  it("drops a pattern's match type when the rule switches to a detector", () => {
+    const r = build(
+      values({
+        matchMode: "detector",
+        detectorId: "d1",
+        eventNameMatch: "contains",
+      }),
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.candidate.event_name_match).toBeNull();
+  });
+
+  it("refuses a pattern that is too short", () => {
+    const r = build(values({ eventName: "ab", eventNameMatch: "contains" }));
+    expect(r.ok).toBe(false);
+  });
+});
+
 describe("exception order", () => {
   const rules = [
     exception("a", 0),

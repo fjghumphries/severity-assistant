@@ -1,4 +1,4 @@
-import { validateRule } from "./validateRule";
+import { findDuplicateDefaultTargets, validateRule } from "./validateRule";
 import { RoleRegistry } from "../types/registry";
 import { emptyRule, Rule, setConditions } from "../types/rule";
 
@@ -36,12 +36,45 @@ describe("validateRule", () => {
     expect(validateRule(exc, registry)).toEqual([]);
   });
 
-  it("rejects 'contains' on a keyed default (the lookup is exact-only)", () => {
+  it("allows 'contains' and 'starts with' on a fixed-severity rule (it gets a processor of its own)", () => {
+    expect(
+      validateRule(keyedDefault({ event_name_match: "contains" }), registry),
+    ).toEqual([]);
+    expect(
+      validateRule(keyedDefault({ event_name_match: "startsWith" }), registry),
+    ).toEqual([]);
+  });
+
+  it("refuses a pattern too short to be meaningful", () => {
     const issues = validateRule(
-      keyedDefault({ event_name_match: "contains" }),
+      keyedDefault({ event_name: "ab", event_name_match: "startsWith" }),
       registry,
     );
-    expect(issues.map((i) => i.field)).toContain("event_name_match");
+    expect(issues.map((i) => i.field)).toContain("event_name");
+    expect(validateRule(keyedDefault({ event_name: "ab" }), registry)).toEqual(
+      [],
+    );
+  });
+
+  it("an exact rule and a pattern with the same text are not duplicates", () => {
+    const rules = [
+      keyedDefault({ rule_id: "a", event_name: "CPU Alert" }),
+      keyedDefault({
+        rule_id: "b",
+        event_name: "CPU Alert",
+        event_name_match: "startsWith",
+      }),
+    ];
+    expect(findDuplicateDefaultTargets(rules)).toEqual([]);
+    const same = [
+      ...rules,
+      keyedDefault({
+        rule_id: "c",
+        event_name: "CPU Alert",
+        event_name_match: "startsWith",
+      }),
+    ];
+    expect(findDuplicateDefaultTargets(same)).toHaveLength(1);
   });
 
   it("still allows 'contains' on a keyed exception", () => {

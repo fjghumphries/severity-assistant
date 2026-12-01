@@ -98,6 +98,27 @@ describe("groupRules", () => {
   });
 });
 
+describe("grouping with event-name patterns", () => {
+  it("an exact rule and a pattern with the same text are different targets", () => {
+    const tree = groupRules(
+      [
+        rule("a", { event_name: "CPU Alert", severity: "3" }),
+        rule("b", {
+          event_name: "CPU Alert",
+          event_name_match: "startsWith",
+          severity: "2",
+        }),
+      ],
+      (g) => g.target,
+    );
+    expect(tree.groups).toHaveLength(2);
+    expect(tree.groups.map((g) => g.match).sort()).toEqual([
+      "exact",
+      "startsWith",
+    ]);
+  });
+});
+
 describe("filterTree", () => {
   const tree = groupRules(
     [

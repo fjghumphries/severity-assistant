@@ -8,6 +8,7 @@
  * (D19) and whether the rule takes a place in the global exception order (D20).
  */
 
+import type { EventNameMatch } from "./eventNameMatch";
 import {
   findDuplicateDefaultTargets,
   validateRule,
@@ -32,6 +33,8 @@ export interface FormValues {
   name: string;
   matchMode: MatchMode;
   eventName: string;
+  /** How the event name is matched; absent means exactly. */
+  eventNameMatch?: EventNameMatch;
   detectorId: string | null;
   ruleType: RuleType;
   severity: string;
@@ -106,6 +109,12 @@ export function buildCandidate(args: BuildArgs): BuildResult {
     event_name:
       values.matchMode === "event" && values.eventName.trim() !== ""
         ? values.eventName.trim()
+        : null,
+    event_name_match:
+      values.matchMode === "event" &&
+      values.eventNameMatch !== undefined &&
+      values.eventNameMatch !== "exact"
+        ? values.eventNameMatch
         : null,
     detector_id: values.matchMode === "detector" ? values.detectorId : null,
     ...severityFields,

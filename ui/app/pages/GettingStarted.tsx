@@ -115,6 +115,11 @@ const FAQ: Faq[] = [
   },
   {
     topic: "Concepts",
+    q: "What is the Quickstart?",
+    a: "A way to give a profile its first rules in one pass. On Rules, choose Quickstart (it is also offered when a profile has no rules). It lists the anomaly detectors and event names seen in the last 2 hours, with how many events each covers and the severity it arrives with. Names that share wording are grouped into one starts-with row, and events from a detector are one row for the detector. Pick a fixed severity for each one you care about, or use Same as it arrives; skipped rows are left alone, and targets that already have a rule are marked and cannot be created twice. Review the list, then create: one confirmed save, and nothing reaches an event until you publish and enable the route. Problem updates and annotations are hidden by default (they are bookkeeping, not alerts); a switch shows them. Add exceptions and by-value rules afterwards in the normal editor.",
+  },
+  {
+    topic: "Concepts",
     q: "How do I create a rule or an exception?",
     a: "On Rules choose + Add rule (or Add exception from a row's menu). A numbered flow asks what to match (an event name or an anomaly detector, and for an exception the label values), then the severity: fixed, or read from a number in the event description, which adds two steps to find the number (with a test on a real description) and to set the values. Each level you fill in gets a coloured chip in the Severity column. The name is optional and defaults to the target.",
   },
@@ -127,6 +132,11 @@ const FAQ: Faq[] = [
     topic: "Concepts",
     q: "What do the severity levels mean?",
     a: "They follow Dynatrace's standardized event severity: 1 Critical (complete outage, direct customer impact), 2 Major (significant degradation), 3 Minor (slowdown that affects the experience), 4 Warning (noticeable issue, no significant customer impact), 5 Informational. A problem takes the most severe level of its events and shows only Critical, Major and Minor; Warning and Informational events can join a problem but do not raise one on their own. A problem's severity only ever increases.",
+  },
+  {
+    topic: "Concepts",
+    q: "Some event names contain the host. Do I need a rule per host?",
+    a: 'No. In the rule editor, the event name has a match type: Is exactly, Starts with or Contains. For "CPU Custom Alert detected on tomcat-frontend01 :dev-bu1-bronze", choose Starts with and enter "CPU Custom Alert detected on ": one rule then covers every host, and the editor shows how many of the names seen in the last 2 hours it matches. In Browse events, repeated wording is grouped into suggested patterns with a Use as pattern button. Patterns ignore upper and lower case and need at least 3 characters. If an exact-name rule and a pattern both apply to an event, the exact one wins; between patterns the longer, more specific one wins. If all of those events come from one anomaly detector, matching on the detector is usually better: it does not depend on the wording at all, and the editor offers it when it sees this. Each pattern rule is one processor in the pipeline (the limit is 1,000), so a handful of patterns is fine.',
   },
   {
     topic: "Concepts",
@@ -283,7 +293,7 @@ const FAQ: Faq[] = [
   {
     topic: "Checking the result",
     q: "How do I check what rule decided an event's severity?",
-    a: "Use Explain an event on the Rules screen: choose an event (or detector) and the label values it carries, and it shows which rule wins, which others matched or missed and why. It evaluates event names and labels only; threshold rules read a number from the event text, so it reports them as undecided rather than guessing. For events that already went through the pipeline, sa.source says whether a rule, an exception or nothing decided, and sa.original_severity is what the event arrived with.",
+    a: 'Explain an event, on the Validate screen, lists the events seen in the last 2 hours with the severity your current rules would give each one, what decides it, and the severity it arrives with, so there is nothing to type. For an event that has not occurred yet, choose Describe an event yourself and pick the event and its label values. It evaluates event names, detectors and labels only; a by-value rule reads a number from the event text, so those events are marked "By value" rather than guessed. For events that already went through the pipeline, sa.source says whether a rule, an exception or nothing decided, and sa.original_severity is what the event arrived with.',
   },
   {
     topic: "Maintenance and removal",

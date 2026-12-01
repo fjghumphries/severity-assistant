@@ -42,6 +42,7 @@ import type { RouteStateName } from "../lib/deploy/routing";
 import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import { summarizePlan } from "../lib/deploy/describe";
 import { useDetectorNameLookup } from "./rules/shared";
+import { staleDetectorRules } from "../lib/rules/staleDetectors";
 import { Notice } from "../components/Notice";
 import { StepRow } from "../components/StepRow";
 
@@ -119,8 +120,14 @@ export const Pipeline = () => {
     return buildDeployPlan(compiled.pipeline, liveState.live);
   }, [compiled, liveState]);
 
-  const { detectors } = useAnomalyDetectors();
-  const detectorName = useDetectorNameLookup(detectors);
+  const {
+    detectors,
+    isLoading: detectorsLoading,
+    error: detectorsError,
+  } = useAnomalyDetectors();
+  const detectorsReadable = !detectorsLoading && detectorsError === undefined;
+  const detectorName = useDetectorNameLookup(detectors, detectorsReadable);
+  const staleRules = staleDetectorRules(rules, detectors, detectorsReadable);
   const summary = useMemo(
     () =>
       plan && registry && liveState.status === "ready"
@@ -268,6 +275,25 @@ export const Pipeline = () => {
         </Flex>
       )}
 
+      {staleRules.length > 0 && (
+        <Notice
+          tone="warning"
+          title={`${staleRules.length} rule${staleRules.length === 1 ? "" : "s"} will match nothing`}
+        >
+          {staleRules.length === 1 ? "It targets" : "They target"} an anomaly
+          detector that no longer exists (deleted, or re-created under a new
+          id). Publishing still works, but{" "}
+          {staleRules.length === 1 ? "that rule has" : "those rules have"} no
+          effect:{" "}
+          {staleRules
+            .slice(0, 5)
+            .map((r) => r.name)
+            .join(", ")}
+          {staleRules.length > 5 ? `, and ${staleRules.length - 5} more` : ""}.
+          Edit {staleRules.length === 1 ? "it" : "them"} on Rules and choose the
+          detector to use now, or delete.
+        </Notice>
+      )}
       {compiled.ok &&
         compiled.warnings.map((w, i) => (
           <Paragraph key={i}>Warning: {w.message}</Paragraph>

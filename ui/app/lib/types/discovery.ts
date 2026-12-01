@@ -14,6 +14,10 @@ export interface DiscoveryRow {
   tier: string | null;
   stage: string | null;
   "event.severity": string | null;
+  /** `event.type`, e.g. CUSTOM_ALERT or PROBLEM_UPDATE (housekeeping, not an alert). */
+  "event.type"?: string | null;
+  /** The anomaly detector that raised the event (its settings object id), when it has one. */
+  detector?: string | null;
   c: number;
 }
 

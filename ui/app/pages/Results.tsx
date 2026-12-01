@@ -24,6 +24,9 @@ import {
 } from "../lib/config/ProfileContext";
 import { useRegistry } from "../lib/config/useRegistry";
 import { useRules } from "../lib/config/useRules";
+import { ExplainPanel } from "./rules/ExplainPanel";
+import { deriveEventCatalogue } from "../lib/queries/derive";
+import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import {
   bySource,
   byDetector,
@@ -221,6 +224,13 @@ export const Results = () => {
     () => byDetector(rows, detectorName),
     [rows, detectorName],
   );
+  // Explain works on every event in the window, not on the filtered view above.
+  const explainRows = useMemo(() => toDiscoveryRows(everyRow), [everyRow]);
+  const explainCatalogue = useMemo(
+    () => deriveEventCatalogue(explainRows),
+    [explainRows],
+  );
+  const { detectors: explainDetectors } = useAnomalyDetectors();
   const sim = useMemo(
     () =>
       registry && rows.length > 0
@@ -532,6 +542,24 @@ export const Results = () => {
           </Flex>
         </>
       )}
+
+      {/* The events behind these numbers, each with the severity the profile's rules would give it. */}
+      {!loading &&
+        !isError &&
+        registry &&
+        (allProfiles ? (
+          <Text>
+            Choose a profile on the left to explain these events with its rules.
+          </Text>
+        ) : (
+          <ExplainPanel
+            rules={rules}
+            registry={registry}
+            eventCatalogue={explainCatalogue}
+            discoveryRows={explainRows}
+            detectors={explainDetectors}
+          />
+        ))}
 
       <Sheet
         title={open ? SHEET_TITLES[open] : ""}

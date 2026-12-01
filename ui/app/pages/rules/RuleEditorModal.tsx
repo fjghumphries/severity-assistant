@@ -9,6 +9,8 @@ import { Button } from "@dynatrace/strato-components/buttons";
 import { Modal } from "@dynatrace/strato-components/overlays";
 
 import { StepRow } from "../../components/StepRow";
+import { Notice } from "../../components/Notice";
+import { detectorStatus } from "../../lib/rules/staleDetectors";
 import { severityText } from "../../components/SeverityBadge";
 import type { StepState } from "../../components/steps";
 
@@ -21,7 +23,14 @@ import type { EventCatalogueEntry } from "../../lib/queries/derive";
 import type { AnomalyDetectorOption } from "../../lib/queries/useAnomalyDetectors";
 import type { RoleRegistry } from "../../lib/types/registry";
 import {
+  eventTargetKey,
+  matchOf,
+  targetText,
+  type EventNameMatch,
+} from "../../lib/rules/eventNameMatch";
+import {
   getConditions,
+  isException,
   type Rule,
   type RuleCondition,
   type RuleType,
@@ -53,7 +62,11 @@ export interface EditorRequest {
   kind: RuleKind;
   /** The rule being edited, or null to add. */
   editing: Rule | null;
-  target?: { eventName?: string; detectorId?: string };
+  target?: {
+    eventName?: string;
+    eventNameMatch?: EventNameMatch;
+    detectorId?: string;
+  };
 }
 
 interface Props {
@@ -62,6 +75,8 @@ interface Props {
   registry: RoleRegistry;
   eventCatalogue: EventCatalogueEntry[];
   detectors: AnomalyDetectorOption[];
+  /** False while the detectors load or reading them failed: then a missing one is "unknown". */
+  detectorsReadable: boolean;
   detectorName: (id: string) => string;
   persist: (next: Rule[]) => Promise<void>;
   onClose: () => void;
@@ -83,6 +98,7 @@ export const RuleEditorModal = ({
   registry,
   eventCatalogue,
   detectors,
+  detectorsReadable,
   detectorName,
   persist,
   onClose,
@@ -92,7 +108,25 @@ export const RuleEditorModal = ({
   const { kind, editing, target } = request;
   const isDefault = kind === "default";
 
-  const [name, setName] = useState(editing?.name ?? "");
+  // A rule named automatically ("Detector: CPU Custom", or the event name) is not shown as a typed
+  // name when edited: otherwise choosing another target would keep the old target's name.
+  const [name, setName] = useState(() => {
+    if (!editing) return "";
+    const auto = deriveRuleName({
+      typedName: "",
+      matchMode: editing.detector_id !== null ? "detector" : "event",
+      eventName: editing.event_name ?? "",
+      detectorId: editing.detector_id,
+      detectorName,
+      conditionsSummaryText: isException(editing)
+        ? conditionsSummary(registry, editing)
+        : undefined,
+    });
+    const looksAuto =
+      editing.name === auto ||
+      (editing.detector_id !== null && editing.name.startsWith("Detector: "));
+    return looksAuto ? "" : editing.name;
+  });
   const [matchMode, setMatchMode] = useState<MatchMode>(
     editing
       ? editing.detector_id !== null
@@ -104,6 +138,12 @@ export const RuleEditorModal = ({
   );
   const [eventName, setEventName] = useState(
     editing?.event_name ?? target?.eventName ?? "",
+  );
+  const [eventNameMatch, setEventNameMatch] = useState<EventNameMatch>(
+    matchOf({
+      event_name_match:
+        editing?.event_name_match ?? target?.eventNameMatch ?? null,
+    }),
   );
   const [detectorId, setDetectorId] = useState<string | null>(
     editing?.detector_id ?? target?.detectorId ?? null,
@@ -140,7 +180,7 @@ export const RuleEditorModal = ({
 
   // Event names another rule of this kind already targets, so the picker can flag a clash before
   // the save is refused. Only defaults are unique per target; exceptions may share one.
-  const usedEventNames = useMemo(
+  const usedTargets = useMemo(
     () =>
       isDefault
         ? new Set(
@@ -151,7 +191,7 @@ export const RuleEditorModal = ({
                   r.event_name !== null &&
                   r.md1_role === null,
               )
-              .map((r) => r.event_name as string),
+              .map((r) => eventTargetKey(r)),
           )
         : new Set<string>(),
     [rules, editing, isDefault],
@@ -163,6 +203,7 @@ export const RuleEditorModal = ({
       name,
       matchMode,
       eventName,
+      eventNameMatch,
       detectorId,
       ruleType,
       severity,
@@ -206,7 +247,10 @@ export const RuleEditorModal = ({
   const totalSteps = ruleType === "threshold" ? 4 : 2;
   const matchSummary: StepState | undefined =
     matchMode === "event" && eventName.trim() !== ""
-      ? { label: eventName.trim(), tone: "neutral" }
+      ? {
+          label: targetText(eventNameMatch, eventName.trim()),
+          tone: "neutral",
+        }
       : matchMode === "detector" && detectorId !== null
         ? { label: detectorName(detectorId), tone: "neutral" }
         : undefined;
@@ -255,16 +299,29 @@ export const RuleEditorModal = ({
           onNext={() => setStep(2)}
         >
           <Flex flexDirection="column" gap={16}>
+            {matchMode === "detector" &&
+              editing?.detector_id &&
+              detectorId === editing.detector_id &&
+              detectorStatus(detectorId, detectors, detectorsReadable) ===
+                "missing" && (
+                <Notice tone="warning" title="This detector no longer exists">
+                  The anomaly detector this rule was created for was deleted, or
+                  re-created under a new id, so the rule matches nothing. Choose
+                  the detector it should use now below.
+                </Notice>
+              )}
             <TargetPicker
               matchMode={matchMode}
               setMatchMode={setMatchMode}
               eventName={eventName}
               setEventName={setEventName}
+              eventNameMatch={eventNameMatch}
+              setEventNameMatch={setEventNameMatch}
               detectorId={detectorId}
               setDetectorId={setDetectorId}
               eventCatalogue={eventCatalogue}
               detectors={detectors}
-              usedEventNames={usedEventNames}
+              usedTargets={usedTargets}
               eventNameBlankHint={
                 isDefault
                   ? "Required for a rule -- a rule always targets one event or detector."

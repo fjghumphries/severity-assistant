@@ -62,8 +62,13 @@ export const AllRulesView = ({
   const { registry, isLoading, isError, error } = useSharedRegistry();
   const { profiles } = useProfiles();
   const { data } = useAllRules(registry);
-  const { detectors } = useAnomalyDetectors();
-  const detectorName = useDetectorNameLookup(detectors);
+  const {
+    detectors,
+    isLoading: detectorsLoading,
+    error: detectorsError,
+  } = useAnomalyDetectors();
+  const detectorsReadable = !detectorsLoading && detectorsError === undefined;
+  const detectorName = useDetectorNameLookup(detectors, detectorsReadable);
   const [filters, setFilters] = useState<RuleFilters>(NO_RULE_FILTERS);
 
   const rows = useMemo(

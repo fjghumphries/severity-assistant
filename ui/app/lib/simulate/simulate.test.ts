@@ -117,6 +117,27 @@ describe("simulate", () => {
     expect(r.matchedEvents).toBe(7);
   });
 
+  test("starts with matching ignores case, and counts only names that start with the text", () => {
+    const r = simulate(
+      rows,
+      [
+        rule({
+          event_name: "cpu",
+          event_name_match: "startsWith",
+          severity: "1",
+        }),
+        rule({
+          event_name: "isk",
+          event_name_match: "startsWith",
+          severity: "1",
+        }),
+      ],
+      registry,
+    );
+    // CPU rows (10 + 5 + 2) match "cpu*", the Disk rows do not match "isk*".
+    expect(r.matchedEvents).toBe(17);
+  });
+
   test("detector, threshold and unprobed-role rules are skipped with a reason, not guessed", () => {
     const rules = [
       rule({ detector_id: "abc", severity: "1" }),

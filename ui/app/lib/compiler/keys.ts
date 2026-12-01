@@ -4,6 +4,7 @@
  * (docs/03-config-store-and-rule-model.md Part 3 point 6).
  */
 
+import { matchOf, wildcardOf } from "../rules/eventNameMatch";
 import { getConditions, Rule } from "../types/rule";
 import { RoleRegistry } from "../types/registry";
 
@@ -76,12 +77,13 @@ export function buildMatcher(rule: Rule, registry: RoleRegistry): string {
   const clauses: string[] = [];
   const target = ruleTarget(rule);
   if (target) {
-    const matchMode = rule.event_name_match ?? "exact";
-    if (target.family === "EVT" && matchMode === "contains") {
+    const wildcard =
+      target.family === "EVT" ? wildcardOf(matchOf(rule), target.value) : null;
+    if (wildcard !== null) {
       // `contains()` is not enabled in matchers (validated against the tenant, 2026-10-23);
-      // matchesValue with wildcards is the equivalent.
+      // matchesValue with a wildcard is the equivalent, and ignores case (2026-12-01).
       clauses.push(
-        `matchesValue(${target.field}, ${dqlStringLiteral(`*${target.value}*`)})`,
+        `matchesValue(${target.field}, ${dqlStringLiteral(wildcard)})`,
       );
     } else {
       clauses.push(`${target.field}==${dqlStringLiteral(target.value)}`);

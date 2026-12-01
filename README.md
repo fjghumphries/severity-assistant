@@ -37,7 +37,7 @@ generates the pipeline from them:
 - **Standard severities.** Levels follow Dynatrace's standardized event severity: 1 Critical, 2 Major,
   3 Minor, 4 Warning, 5 Informational. Problems show only 1 to 3, and a problem's severity never decreases.
 - **Verifiable.** Every event the app touches records what decided its severity (`sa.source`) and what it
-  arrived with (`sa.original_severity`), and "Explain this event" shows which severity applies and why.
+  arrived with (`sa.original_severity`), and "Explain an event" on the Validate screen shows which severity each recent event would get and why.
 
 ### An example
 
@@ -77,16 +77,18 @@ you can skip and run again from Help. Then four steps:
    while everyone else is left alone. One profile can be the **catch-all**: it matches every event no other
    profile takes, and its route is always placed after the others, so a specific profile always wins. With many profiles, filter and page the
    list, search from the profile list, and choose **All profiles** to see every rule in one table.
-2. **Rules.** For each event name or anomaly detector, set a **rule** (its severity, fixed or by value),
-   then add ordered **exceptions** based on labels. The last matching exception wins; the rule applies
+2. **Rules.** The **Quickstart** lists the events and detectors seen recently so you can give each a severity in
+   one pass. For each event name or anomaly detector, a **rule** sets its severity, fixed or by value.
+   An event name can be matched exactly or as a pattern (starts with, contains), so names that carry a host
+   need one rule, not one per host. Then add ordered **exceptions** based on labels. The last matching exception wins; the rule applies
    when none matches. A rule can read a number from `event.description` and give a severity at each
-   value, and an exception can use different bounds for a tier or business unit. **Explain an event**
-   shows which severity applies for a given event and label values, and why.
+   value, and an exception can use different bounds for a tier or business unit.
 3. **Pipeline.** Three numbered steps: publish (the app compiles the rules into an OpenPipeline pipeline for
    Dynatrace events, shows a diff against what is live and writes it), route (events start using it), and
    check the result. Backup, restore and uninstall sit under Maintenance.
 4. **Validate.** The Validate screen shows which severities events actually received, and a diagram of how severities change: from what events arrived with, through what
-   decided, to what they ended up with.
+   decided, to what they ended up with. **Explain an event** lists the events seen recently with the severity
+   your rules would give each one, and what decides it.
 
 Rules and the label mapping live in the app's own state, not in a Grail lookup table. The pipeline is a
 *compiled artifact*, regenerated from them. Each processor carries a plain-language description in
@@ -231,7 +233,7 @@ Use a non-production tenant and a narrow test profile.
    (events carrying `sa.optin = true`) until you choose one, so it touches nothing until you decide. Do not choose "All events"
    for a test: the app's route goes first and would take every event in the tenant.
 3. **Add a rule for the event and an exception on a label**, review the diff, publish, and enable the
-   route. Check the outcome with **Explain an event**, the **Validate** screen, or this query:
+   route. Check the outcome on the **Validate** screen (its **Explain an event** table shows what each recent event would get), or with this query:
 
    ```
    fetch dt.davis.events, from:-24h

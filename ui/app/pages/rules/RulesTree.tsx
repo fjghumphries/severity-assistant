@@ -15,6 +15,7 @@ import { Modal } from "@dynatrace/strato-components/overlays";
 import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 
 import { Intro } from "../../components/HelpTip";
+import { Notice } from "../../components/Notice";
 import { Prose } from "../../components/Prose";
 import { RuleSeverity } from "../../components/SeverityBadge";
 import {
@@ -34,6 +35,10 @@ import {
 } from "../../lib/rules/group";
 import type { RoleRegistry } from "../../lib/types/registry";
 import { getConditions, isException, type Rule } from "../../lib/types/rule";
+import { detectorStatus } from "../../lib/rules/staleDetectors";
+import type { DiscoveryRow } from "../../lib/types/discovery";
+import { QuickstartWizard } from "./QuickstartWizard";
+import { eventTargetKey, targetText } from "../../lib/rules/eventNameMatch";
 import { RuleEditorModal, type EditorRequest } from "./RuleEditorModal";
 import { ErrorLine, useSaveHandler } from "./shared";
 import { AppTable } from "../../components/AppTable";
@@ -43,7 +48,11 @@ interface Props {
   registry: RoleRegistry;
   detectorName: (id: string) => string;
   eventCatalogue: EventCatalogueEntry[];
+  /** The recent events, for the quickstart wizard. */
+  discoveryRows: DiscoveryRow[];
   detectors: AnomalyDetectorOption[];
+  /** False while the detectors load or reading them failed: a detector is then "unknown", not missing. */
+  detectorsReadable: boolean;
   persist: (next: Rule[]) => Promise<void>;
 }
 
@@ -160,7 +169,9 @@ export const RulesTree = ({
   registry,
   detectorName,
   eventCatalogue,
+  discoveryRows,
   detectors,
+  detectorsReadable,
   persist,
 }: Props) => {
   const [query, setQuery] = useState("");
@@ -169,6 +180,7 @@ export const RulesTree = ({
   // (which re-derives every row) or a deleted/re-sorted row cannot close or shift an open one.
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   const [editor, setEditor] = useState<EditorRequest | null>(null);
+  const [quickstart, setQuickstart] = useState(false);
   const [deleting, setDeleting] = useState<{
     rule: Rule;
     label: string;
@@ -177,8 +189,10 @@ export const RulesTree = ({
   const busy = saveState === "saving";
 
   const nameOf = useMemo(
-    () => (g: Pick<TargetGroup, "kind" | "target">) =>
-      g.kind === "detector" ? detectorName(g.target) : g.target,
+    () => (g: Pick<TargetGroup, "kind" | "target" | "match">) =>
+      g.kind === "detector"
+        ? detectorName(g.target)
+        : targetText(g.match ?? "exact", g.target),
     [detectorName],
   );
 
@@ -224,7 +238,9 @@ export const RulesTree = ({
   );
 
   const targetOf = (g: TargetGroup) =>
-    g.kind === "detector" ? { detectorId: g.target } : { eventName: g.target };
+    g.kind === "detector"
+      ? { detectorId: g.target }
+      : { eventName: g.target, eventNameMatch: g.match };
 
   const toggle = (rule: Rule) =>
     void run(
@@ -280,6 +296,27 @@ export const RulesTree = ({
               Detector
             </Chip>
           )}
+          {rowData.group.kind === "event" &&
+            rowData.group.match !== undefined &&
+            rowData.group.match !== "exact" && (
+              <span title="Matches every event whose name fits this pattern, ignoring case">
+                <Chip color="primary" size="condensed">
+                  Pattern
+                </Chip>
+              </span>
+            )}
+          {rowData.group.kind === "detector" &&
+            detectorStatus(
+              rowData.group.target,
+              detectors,
+              detectorsReadable,
+            ) === "missing" && (
+              <span title="This detector was deleted or re-created under a new id, so this rule matches nothing. Edit it to choose the detector it should use now, or delete it.">
+                <Chip color="critical" size="condensed">
+                  Detector not found
+                </Chip>
+              </span>
+            )}
         </Flex>
       ),
     },
@@ -420,6 +457,13 @@ export const RulesTree = ({
           <Button
             variant="default"
             disabled={busy}
+            onClick={() => setQuickstart(true)}
+          >
+            Quickstart...
+          </Button>
+          <Button
+            variant="default"
+            disabled={busy}
             onClick={() => setEditor({ kind: "exception", editing: null })}
           >
             + Add exception
@@ -474,11 +518,28 @@ export const RulesTree = ({
       )}
 
       {rows.length === 0 && shown.anyEvent.length === 0 ? (
-        <Paragraph>
-          {rules.length === 0
-            ? "No rules yet. Add a rule for the event that fires most often."
-            : "Nothing matches that search."}
-        </Paragraph>
+        rules.length === 0 ? (
+          <Notice tone="primary" title="No rules yet">
+            <Flex flexDirection="column" gap={8} alignItems="flex-start">
+              <Text>
+                Start with the Quickstart: it lists the events and detectors
+                seen recently so you can give each a severity in one go, then
+                add exceptions where a team differs. Or add a single rule for
+                the event that fires most often.
+              </Text>
+              <Button
+                variant="accent"
+                color="primary"
+                disabled={busy}
+                onClick={() => setQuickstart(true)}
+              >
+                Quickstart...
+              </Button>
+            </Flex>
+          </Notice>
+        ) : (
+          <Paragraph>Nothing matches that search.</Paragraph>
+        )
       ) : (
         rows.length > 0 && (
           <AppTable
@@ -519,6 +580,20 @@ export const RulesTree = ({
         </Flex>
       )}
 
+      {quickstart && (
+        <QuickstartWizard
+          rules={rules}
+          registry={registry}
+          discoveryRows={discoveryRows}
+          detectorName={detectorName}
+          detectorKnown={(id) =>
+            detectorsReadable && detectorStatus(id, detectors, true) === "found"
+          }
+          persist={persist}
+          onClose={() => setQuickstart(false)}
+        />
+      )}
+
       {editor && (
         <RuleEditorModal
           request={editor}
@@ -526,6 +601,7 @@ export const RulesTree = ({
           registry={registry}
           eventCatalogue={eventCatalogue}
           detectors={detectors}
+          detectorsReadable={detectorsReadable}
           detectorName={detectorName}
           persist={persist}
           onClose={() => setEditor(null)}
@@ -535,7 +611,7 @@ export const RulesTree = ({
               rule.detector_id !== null
                 ? `detector:${rule.detector_id}`
                 : rule.event_name !== null
-                  ? `event:${rule.event_name}`
+                  ? eventTargetKey(rule)
                   : null;
             if (key !== null && isException(rule))
               setExpandedRows((prev) => ({ ...prev, [key]: true }));

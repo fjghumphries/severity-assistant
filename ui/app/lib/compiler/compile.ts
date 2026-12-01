@@ -13,10 +13,12 @@ import {
   ValidationIssue,
 } from "../config/validateRule";
 import { isException, Rule } from "../types/rule";
+import { matchOf } from "../rules/eventNameMatch";
 import { RoleRegistry } from "../types/registry";
 import {
   buildDefaultCombinerProcessor,
   buildDefaultThresholdProcessor,
+  buildPatternDefaultProcessor,
   buildExceptionProcessor,
   buildFinalCombinerProcessor,
   buildInlineLookupProcessor,
@@ -80,9 +82,21 @@ export function compile(
     (a, b) => (a.order ?? 0) - (b.order ?? 0),
   );
 
-  const defaultsKeyed = [
-    ...defaults.filter((r) => r.rule_type === "keyed"),
-  ].sort((a, b) => a.rule_id.localeCompare(b.rule_id));
+  // A fixed-severity rule on an event-name PATTERN cannot live in the exact-match lookup: it gets a
+  // processor of its own, shortest pattern first so the more specific one is applied last.
+  const isPattern = (r: Rule) =>
+    r.event_name !== null && matchOf(r) !== "exact";
+  const keyedDefaults = defaults.filter((r) => r.rule_type === "keyed");
+  const defaultsKeyed = keyedDefaults
+    .filter((r) => !isPattern(r))
+    .sort((a, b) => a.rule_id.localeCompare(b.rule_id));
+  const defaultsPattern = keyedDefaults
+    .filter(isPattern)
+    .sort(
+      (a, b) =>
+        (a.event_name ?? "").length - (b.event_name ?? "").length ||
+        a.rule_id.localeCompare(b.rule_id),
+    );
   const defaultsThreshold = [
     ...defaults.filter((r) => r.rule_type === "threshold"),
   ].sort((a, b) => a.rule_id.localeCompare(b.rule_id));
@@ -92,21 +106,30 @@ export function compile(
   // The keyed lookups and the threshold Defaults write to separate fields and are merged, but only
   // when both kinds exist; with just one kind the lookup writes the final field directly and the
   // merge processor is not emitted at all.
-  const needsMerge = defaultGroups.length > 0 && defaultsThreshold.length > 0;
+  const needsMerge =
+    defaultGroups.length > 0 &&
+    defaultsThreshold.length + defaultsPattern.length > 0;
   const keyedDestination = needsMerge
     ? "dt.temp.sev_default_keyed"
     : "dt.temp.sev_default";
 
   const processors: Processor[] = [];
 
+  const numberDestination = needsMerge
+    ? "dt.temp.sev_default_num"
+    : "dt.temp.sev_default";
+
+  // One processor per pattern rule, shortest pattern first (the longer, more specific one wins).
+  for (const rule of defaultsPattern) {
+    processors.push(
+      buildPatternDefaultProcessor(rule, registry, numberDestination),
+    );
+  }
+
   // One processor per threshold Default, stable order by rule_id.
   for (const rule of defaultsThreshold) {
     processors.push(
-      buildDefaultThresholdProcessor(
-        rule,
-        registry,
-        needsMerge ? "dt.temp.sev_default_num" : "dt.temp.sev_default",
-      ),
+      buildDefaultThresholdProcessor(rule, registry, numberDestination),
     );
   }
 

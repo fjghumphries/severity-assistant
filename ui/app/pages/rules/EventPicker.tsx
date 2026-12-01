@@ -9,12 +9,25 @@ import {
 } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Chip } from "@dynatrace/strato-components/content";
-import { TextInput } from "@dynatrace/strato-components/forms";
+import {
+  TextInput,
+  ToggleButtonGroup,
+} from "@dynatrace/strato-components/forms";
+import { HelpTip } from "../../components/HelpTip";
 import { Modal } from "@dynatrace/strato-components/overlays";
 import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 
 import type { EventCatalogueEntry } from "../../lib/queries/derive";
 import { AppTable } from "../../components/AppTable";
+import {
+  eventNameMatches,
+  eventTargetKey,
+  MATCH_LABEL,
+  MIN_PATTERN_LENGTH,
+  targetText,
+  type EventNameMatch,
+} from "../../lib/rules/eventNameMatch";
+import { suggestNamePatterns } from "../../lib/rules/namePatterns";
 
 interface Row extends EventCatalogueEntry {
   /** A rule in this profile already targets this event name. */
@@ -28,10 +41,15 @@ const severityLabel = (severities: string[]): string =>
 
 interface Props {
   show: boolean;
-  /** Event names already targeted by a rule, so a duplicate target is visible before saving. */
-  usedEventNames: Set<string>;
+  /** Targets (`eventTargetKey`) already used by a rule, so a duplicate is visible before saving. */
+  usedTargets: Set<string>;
   eventCatalogue: EventCatalogueEntry[];
-  onPick: (eventName: string) => void;
+  /** `match` is "startsWith" when a suggested pattern was chosen, else "exact". */
+  onPick: (eventName: string, match: EventNameMatch) => void;
+  /** The readable name of an anomaly detector, or null when unknown. */
+  detectorLabel?: (id: string) => string | null;
+  /** Switch the rule to match on this anomaly detector instead of the name. */
+  onUseDetector?: (id: string) => void;
   onDismiss: () => void;
 }
 
@@ -43,9 +61,11 @@ interface Props {
  */
 export const EventPickerModal = ({
   show,
-  usedEventNames,
+  usedTargets,
   eventCatalogue,
   onPick,
+  detectorLabel,
+  onUseDetector,
   onDismiss,
 }: Props) => {
   const [search, setSearch] = useState("");
@@ -54,12 +74,22 @@ export const EventPickerModal = ({
   const rows: Row[] = useMemo(() => {
     const query = search.trim().toLowerCase();
     return eventCatalogue
-      .map((e) => ({ ...e, inUse: usedEventNames.has(e.eventName) }))
+      .map((e) => ({
+        ...e,
+        inUse: usedTargets.has(
+          eventTargetKey({ event_name: e.eventName, event_name_match: null }),
+        ),
+      }))
       .filter((e) =>
         query === "" ? true : e.eventName.toLowerCase().includes(query),
       )
       .filter((e) => !(hideUsed && e.inUse));
-  }, [eventCatalogue, usedEventNames, search, hideUsed]);
+  }, [eventCatalogue, usedTargets, search, hideUsed]);
+
+  const patterns = useMemo(
+    () => suggestNamePatterns(eventCatalogue),
+    [eventCatalogue],
+  );
 
   const columns: DataTableColumnDef<Row>[] = useMemo(
     () => [
@@ -107,7 +137,7 @@ export const EventPickerModal = ({
           <Button
             variant="accent"
             color="primary"
-            onClick={() => onPick(rowData.eventName)}
+            onClick={() => onPick(rowData.eventName, "exact")}
           >
             Use
           </Button>
@@ -135,6 +165,73 @@ export const EventPickerModal = ({
           means another rule in this profile already uses that name: two rules
           cannot target the same event.
         </Text>
+        {patterns.length > 0 && (
+          <Flex flexDirection="column" gap={8}>
+            <Strong>Names that follow a pattern</Strong>
+            <Text>
+              Many events share the same wording and differ only in a part such
+              as the host. One &quot;starts with&quot; rule covers all of them,
+              so you do not need one rule per host.
+            </Text>
+            {patterns.map((p) => {
+              const inUse = usedTargets.has(
+                eventTargetKey({
+                  event_name: p.prefix,
+                  event_name_match: "startsWith",
+                }),
+              );
+              return (
+                <Flex
+                  key={p.prefix}
+                  alignItems="center"
+                  gap={12}
+                  flexWrap="wrap"
+                >
+                  <Flex flexDirection="column" style={{ flex: "1 1 360px" }}>
+                    <Text>
+                      <Strong>{targetText("startsWith", p.prefix)}</Strong>
+                    </Text>
+                    <Text textStyle="small">
+                      {p.names} different names, {p.occurrences} events, for
+                      example &quot;{p.examples[0]}&quot;
+                    </Text>
+                    {p.detectorId !== null && onUseDetector && (
+                      <Text textStyle="small">
+                        All from the anomaly detector{" "}
+                        <Strong>
+                          {detectorLabel?.(p.detectorId) ?? "(unnamed)"}
+                        </Strong>
+                        : matching on the detector covers every host and does
+                        not depend on the wording.
+                      </Text>
+                    )}
+                  </Flex>
+                  {inUse ? (
+                    <Chip color="warning" size="condensed">
+                      Already targeted
+                    </Chip>
+                  ) : null}
+                  {p.detectorId !== null && onUseDetector && (
+                    <Button
+                      variant="accent"
+                      color="primary"
+                      onClick={() => onUseDetector(p.detectorId as string)}
+                    >
+                      Match on the detector
+                    </Button>
+                  )}
+                  <Button
+                    variant="default"
+                    disabled={inUse}
+                    onClick={() => onPick(p.prefix, "startsWith")}
+                  >
+                    Use as pattern
+                  </Button>
+                </Flex>
+              );
+            })}
+          </Flex>
+        )}
         <Flex gap={12} alignItems="center" flexWrap="wrap">
           <TextInput
             value={search}
@@ -169,32 +266,87 @@ export const EventPickerModal = ({
 export const EventNameField = ({
   eventName,
   setEventName,
+  match,
+  setMatch,
   placeholder,
-  usedEventNames,
+  usedTargets,
   eventCatalogue,
+  detectorLabel,
+  onUseDetector,
 }: {
   eventName: string;
   setEventName: (v: string) => void;
+  match: EventNameMatch;
+  setMatch: (m: EventNameMatch) => void;
   placeholder: string;
-  usedEventNames: Set<string>;
+  usedTargets: Set<string>;
   eventCatalogue: EventCatalogueEntry[];
+  detectorLabel?: (id: string) => string | null;
+  onUseDetector?: (id: string) => void;
 }) => {
   const [browsing, setBrowsing] = useState(false);
   const typed = eventName.trim();
+  const isPattern = match !== "exact";
   const known = useMemo(
     () => eventCatalogue.some((e) => e.eventName === typed),
     [eventCatalogue, typed],
   );
+  // For a pattern: which of the names seen in the window it would match.
+  const matched = useMemo(
+    () =>
+      isPattern && typed.length >= MIN_PATTERN_LENGTH
+        ? eventCatalogue.filter((e) =>
+            eventNameMatches(match, typed, e.eventName),
+          )
+        : [],
+    [eventCatalogue, isPattern, match, typed],
+  );
+
+  // The one detector every matched event name came from, if there is exactly one.
+  const sharedDetector = useMemo(() => {
+    if (matched.length === 0) return null;
+    if (matched.some((e) => (e.detectorIds ?? []).length === 0)) return null;
+    const ids = new Set(matched.flatMap((e) => e.detectorIds ?? []));
+    return ids.size === 1 ? [...ids][0] : null;
+  }, [matched]);
 
   return (
     <Flex flexDirection="column" gap={4}>
-      <Paragraph>Event name</Paragraph>
+      <Flex alignItems="center" gap={12} flexWrap="wrap">
+        <Paragraph>Event name</Paragraph>
+        <ToggleButtonGroup
+          value={match}
+          onChange={(v) => v && setMatch(v as EventNameMatch)}
+        >
+          {(["exact", "startsWith", "contains"] as EventNameMatch[]).map(
+            (m) => (
+              <ToggleButtonGroup.Item key={m} value={m}>
+                {MATCH_LABEL[m]}
+              </ToggleButtonGroup.Item>
+            ),
+          )}
+        </ToggleButtonGroup>
+        <HelpTip>
+          Use &quot;Starts with&quot; or &quot;Contains&quot; when the name has
+          a part that changes, such as a host (&quot;CPU Custom Alert detected
+          on tomcat-frontend01&quot;): one rule then covers every host. A
+          pattern ignores upper and lower case; an exact name does not. If the
+          events come from an anomaly detector, matching on the detector is
+          usually better still.
+        </HelpTip>
+      </Flex>
       <Flex gap={8} alignItems="center" flexWrap="wrap">
-        <Flex style={{ flex: 1, minWidth: 260 }}>
+        <Flex style={{ flex: "0 1 520px", minWidth: 260 }}>
           <TextInput
             value={eventName}
             onChange={setEventName}
-            placeholder={placeholder}
+            placeholder={
+              isPattern
+                ? match === "startsWith"
+                  ? "The text the name starts with, e.g. CPU Custom Alert detected on "
+                  : "Text the name contains, e.g. tomcat-frontend"
+                : placeholder
+            }
           />
         </Flex>
         <Button
@@ -205,21 +357,67 @@ export const EventNameField = ({
           Browse events ({eventCatalogue.length})
         </Button>
       </Flex>
-      {typed !== "" && !known && eventCatalogue.length > 0 && (
+      {!isPattern && typed !== "" && !known && eventCatalogue.length > 0 && (
         <Text>
           <Strong>No event with this exact name</Strong> occurred in the last 2
           hours. It still saves, but check the spelling: a name that never
           occurs silently matches nothing.
         </Text>
       )}
+      {isPattern && typed !== "" && typed.length < MIN_PATTERN_LENGTH && (
+        <Text>
+          <Strong>Too short.</Strong> A pattern needs at least{" "}
+          {MIN_PATTERN_LENGTH} characters, or it would match almost every event.
+        </Text>
+      )}
+      {isPattern &&
+        typed.length >= MIN_PATTERN_LENGTH &&
+        eventCatalogue.length > 0 &&
+        (matched.length === 0 ? (
+          <Text>
+            <Strong>No event seen in the last 2 hours matches this.</Strong> It
+            still saves, but check the text.
+          </Text>
+        ) : (
+          <Text>
+            Matches {matched.length} of {eventCatalogue.length} event names seen
+            in the last 2 hours ({matched.reduce((n, e) => n + e.count, 0)}{" "}
+            events), for example &quot;{matched[0].eventName}&quot;.
+          </Text>
+        ))}
+      {sharedDetector !== null && onUseDetector && (
+        <Flex alignItems="center" gap={8} flexWrap="wrap">
+          <Text>
+            These events all come from the anomaly detector{" "}
+            <Strong>{detectorLabel?.(sharedDetector) ?? "(unnamed)"}</Strong>.
+            Matching on the detector is more robust than matching the wording.
+          </Text>
+          <Button
+            variant="default"
+            onClick={() => onUseDetector(sharedDetector)}
+          >
+            Match on the detector
+          </Button>
+        </Flex>
+      )}
       <EventPickerModal
         show={browsing}
-        usedEventNames={usedEventNames}
+        usedTargets={usedTargets}
         eventCatalogue={eventCatalogue}
-        onPick={(name) => {
+        onPick={(name, pickedMatch) => {
           setEventName(name);
+          setMatch(pickedMatch);
           setBrowsing(false);
         }}
+        detectorLabel={detectorLabel}
+        onUseDetector={
+          onUseDetector
+            ? (id) => {
+                onUseDetector(id);
+                setBrowsing(false);
+              }
+            : undefined
+        }
         onDismiss={() => setBrowsing(false)}
       />
     </Flex>

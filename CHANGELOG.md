@@ -3,6 +3,24 @@
 Newest first. Release notes with the downloads are on the
 [Releases page](https://github.com/fjghumphries/severity-assistant/releases).
 
+### 0.3.1 (2026-12-01)
+
+**Added**
+- **Quickstart for a profile's first rules.** On Rules, **Quickstart...** (also offered when a profile has no rules) lists the anomaly detectors and event names seen in the last 2 hours, with their volume and the severity they arrive with. Names with shared wording are grouped into one starts-with row, and a detector's events are one row. Choose a fixed severity per row (or "same as it arrives", or apply one to everything shown), review, and create the rules in one confirmed save. Targets that already have a rule are marked and not created twice. Problem updates and annotations (event types `PROBLEM_UPDATE` and `CUSTOM_ANNOTATION`) are hidden unless you switch them on, and events of a deleted or unreadable detector are listed by name instead of as a detector that would match nothing. Exceptions and by-value rules are added afterwards in the normal editor.
+- **Match event names as patterns.** The event name in the rule editor now has a match type: **Is exactly**, **Starts with** or **Contains**, for names that carry a host ("CPU Custom Alert detected on tomcat-frontend01 ..."): one rule instead of one per host. A fixed-severity rule on a pattern gets a processor of its own; an exact name still beats every pattern, and between patterns the longer one wins. Patterns ignore case and need at least 3 characters. The field shows how many of the names seen in the last 2 hours a pattern matches, and **Browse events** groups repeated wording into suggested patterns (**Use as pattern**). Verified on a tenant: the whole pipeline passes validation and the processors give the expected severities on sample events.
+- **"Match on the detector" offer.** Event discovery now also records the anomaly detector behind each event name. When every event a pattern matches comes from one detector, the editor and the Browse dialog offer to match on that detector instead, which does not depend on the wording.
+- Rules with a pattern show a **Pattern** badge and their name as `text*` or `*text*` in the Rules and All rules tables.
+
+**Changed**
+- **Explain an event moved to Validate and shows the events.** It lists the events seen in the last 2 hours (name, detector, labels, how many), what each arrives as, the severity your rules would give it, and what decides that, filterable. "Describe an event yourself" opens the old form for an event that has not occurred yet. The result text is shorter: a by-value rule is one short note instead of a paragraph.
+
+**Fixed**
+- **Editing a rule and choosing another target kept its old name.** A rule named automatically ("Detector: CPU Custom", or the event name) now takes the new target's name when you change the target, instead of showing the old one in lists and in Explain. A name you typed yourself is kept.
+- **A rule whose anomaly detector was deleted no longer shows a 143-character id.** It shows "(detector not found)" with a red **Detector not found** badge on its row, a warning on Rules and on Pipeline before you publish (those rules match nothing), and a note in the editor asking you to choose the detector it should use now. If the detectors cannot be read at all (for example a policy without the detector read grant) nothing is marked stale; Rules says so instead.
+
+**Documentation**
+- README, Help and the docs cover event-name patterns (D26), the Quickstart, the stale-detector warnings, Explain on Validate, and the permissions and first-profile changes.
+
 ### 0.3.0 (2026-12-01)
 
 **Changed**

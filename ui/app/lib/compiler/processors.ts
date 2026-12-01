@@ -123,6 +123,28 @@ export function buildThresholdScript(rule: Rule, targetField: string): string {
   ].join("\n| ");
 }
 
+/**
+ * A fixed severity for events whose name matches a pattern (starts with / contains). It cannot be
+ * a row in the exact-match lookup, so it is a processor of its own that writes the same default
+ * field as the threshold rules do; the compiler orders these from the shortest pattern to the
+ * longest so the more specific one is applied last and wins, and an exact-name rule (the lookup)
+ * is merged ahead of all of them.
+ */
+export function buildPatternDefaultProcessor(
+  rule: Rule,
+  registry: RoleRegistry,
+  destinationField: string,
+): Processor {
+  return dqlProcessor(
+    `sevassist_pattern_${rule.rule_id}`,
+    withPrefix(
+      `set severity ${rule.severity ?? ""} for ${describeTarget(rule)}`,
+    ),
+    buildMatcher(rule, registry),
+    `fieldsAdd ${destinationField} = ${dqlStringLiteral(rule.severity ?? "")}`,
+  );
+}
+
 export function buildDefaultThresholdProcessor(
   rule: Rule,
   registry: RoleRegistry,

@@ -30,11 +30,13 @@ import {
 import { AnomalyDetectorOption } from "../../lib/queries/useAnomalyDetectors";
 import { EventCatalogueEntry } from "../../lib/queries/derive";
 import { HelpTip } from "../../components/HelpTip";
+import { detectorDisplayName } from "../../lib/rules/staleDetectors";
 import {
   SeverityValueChip,
   severityText,
 } from "../../components/SeverityBadge";
 import { EventNameField } from "./EventPicker";
+import type { EventNameMatch } from "../../lib/rules/eventNameMatch";
 import { PatternSuggestions } from "./PatternSuggestions";
 import { PatternTestPanel } from "./PatternTestPanel";
 import { boundsProblem, summarizeBounds } from "../../lib/rules/bounds";
@@ -65,11 +67,16 @@ export function conditionsSummary(registry: RoleRegistry, rule: Rule): string {
 }
 
 /** Builds a lookup from a detector's stable objectId to its human-readable name (D18). */
-export function useDetectorNameLookup(detectors: AnomalyDetectorOption[]) {
-  return useMemo(() => {
-    const byId = new Map(detectors.map((d) => [d.objectId, d.name]));
-    return (objectId: string) => byId.get(objectId) ?? objectId;
-  }, [detectors]);
+export function useDetectorNameLookup(
+  detectors: AnomalyDetectorOption[],
+  /** False while the detectors load or when reading them failed: then a missing one is "unknown". */
+  readable = true,
+) {
+  return useMemo(
+    () => (objectId: string) =>
+      detectorDisplayName(objectId, detectors, readable),
+    [detectors, readable],
+  );
 }
 
 /** Human-readable target label, used in table rows and text-search filters alike. */
@@ -155,25 +162,29 @@ export function TargetPicker(props: {
   setMatchMode: (m: MatchMode) => void;
   eventName: string;
   setEventName: (v: string) => void;
+  eventNameMatch: EventNameMatch;
+  setEventNameMatch: (m: EventNameMatch) => void;
   detectorId: string | null;
   setDetectorId: (v: string | null) => void;
   eventCatalogue: EventCatalogueEntry[];
   detectors: AnomalyDetectorOption[];
   eventNameBlankHint: string;
   /** Event names already targeted by another rule in this profile. */
-  usedEventNames: Set<string>;
+  usedTargets: Set<string>;
 }) {
   const {
     matchMode,
     setMatchMode,
     eventName,
     setEventName,
+    eventNameMatch,
+    setEventNameMatch,
     detectorId,
     setDetectorId,
     eventCatalogue,
     detectors,
     eventNameBlankHint,
-    usedEventNames,
+    usedTargets,
   } = props;
 
   return (
@@ -206,8 +217,17 @@ export function TargetPicker(props: {
         <EventNameField
           eventName={eventName}
           setEventName={setEventName}
+          match={eventNameMatch}
+          setMatch={setEventNameMatch}
+          detectorLabel={(id) =>
+            detectors.find((d) => d.objectId === id)?.name ?? null
+          }
+          onUseDetector={(id) => {
+            setMatchMode("detector");
+            setDetectorId(id);
+          }}
           placeholder={eventNameBlankHint}
-          usedEventNames={usedEventNames}
+          usedTargets={usedTargets}
           eventCatalogue={eventCatalogue}
         />
       ) : (

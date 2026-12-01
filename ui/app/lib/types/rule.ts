@@ -49,9 +49,10 @@ export interface Rule {
   /** Four descending numbers, comma-separated, e.g. "50,20,10,5". Threshold rules only. */
   threshold_bounds: string | null;
   /** How `event_name` is matched. `null`/absent means "exact" -- existing rules predate this
-   * field (D19, docs/03 Part 6). "contains" is for provider-native events with genuinely
-   * variable text that isn't detector-backed (D18 already covers the detector-backed case). */
-  event_name_match: "exact" | "contains" | null;
+   * field (D19, docs/03 Part 6). "startsWith" and "contains" are for names with a variable part,
+   * such as a host, that are not better matched on their anomaly detector (D18). Patterns ignore
+   * case; an exact match does not. */
+  event_name_match: "exact" | "startsWith" | "contains" | null;
   /** Explicit, user-controlled position among enabled exceptions -- the last matching exception
    * wins (D20). Required (non-null) on "exceptions" (rules with >=1 role condition, see
    * `isException`); must be null on "defaults" (zero conditions), where ordering has no job --
@@ -94,7 +95,9 @@ export function isException(rule: Rule): boolean {
 }
 
 /** `event_name_match` defaults to "exact" when null/absent (D19, docs/03 Part 6). */
-export function effectiveEventNameMatch(rule: Rule): "exact" | "contains" {
+export function effectiveEventNameMatch(
+  rule: Rule,
+): "exact" | "startsWith" | "contains" {
   return rule.event_name_match ?? "exact";
 }
 
