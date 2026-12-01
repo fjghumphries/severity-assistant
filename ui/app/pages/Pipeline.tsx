@@ -73,6 +73,7 @@ export const Pipeline = () => {
   } = useEffectiveRegistry();
 
   const { profiles, profile } = useProfiles();
+  const isCatchAllProfile = profile.catchAll;
   const { refresh: refreshFlowStatus } = useFlowStatus();
   const [liveState, setLiveState] = useState<LiveState>({ status: "loading" });
   const [confirming, setConfirming] = useState(false);
@@ -337,6 +338,7 @@ export const Pipeline = () => {
               pipelineObjectId={liveState.live.objectId}
               matcher={registry.routeMatcher}
               pipelineUpToDate={upToDate}
+              catchAll={isCatchAllProfile}
               onState={setRouteState}
             />
           )}

@@ -2,6 +2,7 @@ import {
   planRemoveRoute,
   describeRouteState,
   describeRouteStateFor,
+  isLastAppRoute,
   planRoute,
   ROUTE_DESCRIPTION,
   RoutingEntry,
@@ -171,5 +172,87 @@ describe("describeRouteStateFor (matcher drift)", () => {
     const plan = planRoute([live], OURS, "new matcher", "enable");
     expect(plan.entries[0].matcher).toBe("new matcher");
     expect(plan.noChange).toBe(false);
+  });
+});
+
+describe("catch-all placement", () => {
+  const app = (id: string, name: string, o: Partial<RoutingEntry> = {}) =>
+    entry(id, {
+      description: `Severity Assistant: ${name} (managed by the app)`,
+      matcher: 'matchesValue(primary_tags.bu, "x")',
+      ...o,
+    });
+
+  it("goes right after the last other app route, not first", () => {
+    const current = [app("a", "A"), app("b", "B"), entry("foreign")];
+    const plan = planRoute(
+      current,
+      "catch",
+      "true",
+      "enable",
+      "Severity Assistant: Rest (managed by the app)",
+      "after-app-routes",
+    );
+    expect(plan.entries.map((e) => e.pipelineId)).toEqual([
+      "a",
+      "b",
+      "catch",
+      "foreign",
+    ]);
+  });
+
+  it("goes first when there is no other app route", () => {
+    const plan = planRoute(
+      [entry("foreign")],
+      "catch",
+      "true",
+      "enable",
+      undefined,
+      "after-app-routes",
+    );
+    expect(plan.entries.map((e) => e.pipelineId)).toEqual(["catch", "foreign"]);
+  });
+
+  it("a specific profile enabled later still goes above the catch-all", () => {
+    const current = [app("a", "A"), app("catch", "Rest", { matcher: "true" })];
+    const plan = planRoute(
+      current,
+      "b",
+      'matchesValue(primary_tags.bu, "y")',
+      "enable",
+      "Severity Assistant: B (managed by the app)",
+    );
+    expect(plan.entries.map((e) => e.pipelineId)).toEqual(["b", "a", "catch"]);
+  });
+
+  it("moves an existing catch-all route down to the last app position", () => {
+    const current = [
+      app("catch", "Rest", { matcher: "true" }),
+      app("a", "A"),
+      app("b", "B"),
+    ];
+    expect(isLastAppRoute(current, "catch")).toBe(false);
+    const plan = planRoute(
+      current,
+      "catch",
+      "true",
+      "enable",
+      "Severity Assistant: Rest (managed by the app)",
+      "after-app-routes",
+    );
+    expect(plan.entries.map((e) => e.pipelineId)).toEqual(["a", "b", "catch"]);
+    expect(isLastAppRoute(plan.entries, "catch")).toBe(true);
+  });
+
+  it("does not warn that the app routes it sits below are shadowed", () => {
+    const plan = planRoute(
+      [app("a", "A")],
+      "catch",
+      "true",
+      "enable",
+      "Severity Assistant: Rest (managed by the app)",
+      "after-app-routes",
+    );
+    expect(plan.warnings.join(" ")).not.toMatch(/will stop receiving/);
   });
 });

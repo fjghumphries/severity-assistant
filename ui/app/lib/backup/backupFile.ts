@@ -119,3 +119,14 @@ export function downloadBackup(backup: BackupFile): void {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/** Saves any text as a file on the user's computer (a browser download). */
+export function downloadTextFile(text: string, fileName: string): void {
+  const blob = new Blob([text], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}

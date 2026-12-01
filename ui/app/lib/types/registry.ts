@@ -68,6 +68,16 @@ export interface RoleRegistry {
   securityContext?: SecurityContextSetting;
   /** Additional profiles beyond the default one. Absent = only the default profile. */
   profiles?: Profile[];
+  /**
+   * The id of the ONE profile that takes every event no other profile takes ("catch-all"), or
+   * absent. A single field, so two catch-alls cannot exist. Its route is always placed after the
+   * app's other routes, and its matcher is always "every event" (see `effectiveRegistry`).
+   */
+  catchAllProfileId?: string;
+  /** The first profile's own name (it is the registry's top-level fields). Absent = "Default". */
+  defaultProfileName?: string;
+  /** True once the first profile was removed: it is no longer listed. Never the last profile. */
+  defaultProfileRemoved?: boolean;
   /** Set only on the per-profile view built by `effectiveRegistry`, never stored. */
   pipelineDisplayName?: string;
   /** Set only on the per-profile view built by `effectiveRegistry`, never stored. */

@@ -72,8 +72,10 @@ A first visit starts a short **Setup** (which field holds each label, which even
 you can skip and run again from Help. Then four steps:
 
 1. **Profiles.** Each profile is an independent pipeline and route, with its own rules and its own
-   matcher for the events it takes. Every install starts with one, **Default**; add another when a team
-   wants its own severities while everyone else is left alone. With many profiles, filter and page the
+   matcher for the events it matches. A new install starts with one, **Default**, which is an ordinary
+   profile (rename it, remove it once you have another). Add another when a team wants its own severities
+   while everyone else is left alone. One profile can be the **catch-all**: it matches every event no other
+   profile takes, and its route is always placed after the others, so a specific profile always wins. With many profiles, filter and page the
    list, search from the profile list, and choose **All profiles** to see every rule in one table.
 2. **Rules.** For each event name or anomaly detector, set a **rule** (its severity, fixed or by value),
    then add ordered **exceptions** based on labels. The last matching exception wins; the rule applies
@@ -225,8 +227,8 @@ Use a non-production tenant and a narrow test profile.
 
 1. **Map one or two labels you already use** (team, environment, application) in the **Setup** wizard.
 2. **Create a profile with a narrow matcher** that selects only your test event, for example
-   `matchesValue(event.name, "MYTEST-*")`. The Default profile of a new install takes only events
-   carrying `sa.optin = true`, so it touches nothing until you change it. Do not choose "All events"
+   `matchesValue(event.name, "MYTEST-*")`. The first profile Setup creates for you starts with an opt-in matcher
+   (events carrying `sa.optin = true`) until you choose one, so it touches nothing until you decide. Do not choose "All events"
    for a test: the app's route goes first and would take every event in the tenant.
 3. **Add a rule for the event and an exception on a label**, review the diff, publish, and enable the
    route. Check the outcome with **Explain an event**, the **Validate** screen, or this query:

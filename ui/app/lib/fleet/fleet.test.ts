@@ -10,6 +10,7 @@ import {
   NO_PROFILE_FILTERS,
   NO_RULE_FILTERS,
   profileIssue,
+  needsAttention,
   profileKpis,
   profileTabCounts,
   ruleKpis,
@@ -175,12 +176,13 @@ describe("KPIs", () => {
   it("counts what needs attention and what is empty", () => {
     const k = profileKpis([
       { status: "live", ruleCount: 2 },
-      { status: "not-deployed", ruleCount: 0 },
+      { status: "not-deployed", ruleCount: 3 },
       { status: "shadowed", ruleCount: null },
       { status: "deployed", ruleCount: 1 },
+      { status: "not-deployed", ruleCount: 0 },
     ]);
     expect(k).toEqual({
-      profiles: 4,
+      profiles: 5,
       live: 1,
       attention: 2,
       empty: 1,
@@ -239,10 +241,11 @@ describe("quick tabs and issues", () => {
     expect(
       profileTabCounts([
         f({}),
-        f({ status: "not-deployed", ruleCount: 0 }),
+        f({ status: "not-deployed", ruleCount: 3 }),
         f({ status: "deployed" }),
+        f({ status: "not-deployed", ruleCount: 0 }),
       ]),
-    ).toEqual({ all: 3, attention: 1, live: 1, empty: 1 });
+    ).toEqual({ all: 4, attention: 1, live: 1, empty: 1 });
   });
 
   it("names the most important problem first", () => {
@@ -250,9 +253,48 @@ describe("quick tabs and issues", () => {
     expect(profileIssue(f({ matcher: "" }))?.tone).toBe("critical");
     expect(profileIssue(f({ status: "shadowed" }))?.tone).toBe("critical");
     expect(
-      profileIssue(f({ status: "not-deployed", ruleCount: 0 }))?.text,
+      profileIssue(f({ status: "not-deployed", ruleCount: 3 }))?.text,
     ).toMatch(/Not deployed/);
     expect(profileIssue(f({ ruleCount: 0 }))?.text).toBe("No rules yet");
     expect(profileIssue(f({ matcher: "true" }))?.text).toMatch(/every event/);
+  });
+});
+
+describe("empty profiles, the catch-all and attention", () => {
+  const f = (patch: Partial<ProfileFacts>): ProfileFacts => ({
+    name: "P",
+    matcher: 'matchesValue(a, "b")',
+    status: "not-deployed",
+    ruleCount: 0,
+    ...patch,
+  });
+
+  it("a profile with no rules that was never deployed is not flagged", () => {
+    expect(needsAttention(f({}))).toBe(false);
+    expect(profileIssue(f({}))?.text).toBe("No rules yet");
+    expect(needsAttention(f({ ruleCount: 2 }))).toBe(true);
+  });
+
+  it("a catch-all taking every event is expected, not a warning", () => {
+    expect(
+      profileIssue(
+        f({ matcher: "true", status: "live", ruleCount: 2, catchAll: true }),
+      ),
+    ).toBeNull();
+    expect(
+      profileIssue(f({ matcher: "true", status: "live", ruleCount: 2 }))?.text,
+    ).toMatch(/every event/);
+  });
+
+  it("a catch-all whose route is not last needs attention", () => {
+    const x = f({
+      matcher: "true",
+      status: "live",
+      ruleCount: 2,
+      catchAll: true,
+      catchAllNotLast: true,
+    });
+    expect(needsAttention(x)).toBe(true);
+    expect(profileIssue(x)?.text).toMatch(/not last/);
   });
 });

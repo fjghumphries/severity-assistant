@@ -8,7 +8,7 @@ import {
   Strong,
   Text,
 } from "@dynatrace/strato-components/typography";
-import { TextInput, Switch, Select } from "@dynatrace/strato-components/forms";
+import { TextInput, Switch } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { ProgressCircle } from "@dynatrace/strato-components/content";
 import { CriticalIcon } from "@dynatrace/strato-icons";
@@ -23,18 +23,12 @@ import { useRegistry, useSaveRegistry } from "../lib/config/useRegistry";
 import { labelImpact, type ProfileRules } from "../lib/config/labelImpact";
 import { readAllRules } from "../lib/config/readAllRules";
 import { firstRunRegistry } from "../lib/config/firstRun";
-import { MatcherField } from "../components/MatcherField";
 import { SaveBar } from "../components/SaveBar";
-import { HelpTip, Intro } from "../components/HelpTip";
+import { Intro } from "../components/HelpTip";
 import { LabelsExplainer } from "../components/LabelsExplainer";
 import { NavList, type NavListItem } from "../components/NavList";
 import { DEBUG_ENABLED } from "../debug/flag"; // DEBUG-HOOK
 import { DebugPanel } from "../debug/DebugPanel"; // DEBUG-HOOK
-
-/** Small subdued explanatory line under a field label. */
-const Hint = ({ children }: { children: React.ReactNode }) => (
-  <HelpTip>{children}</HelpTip>
-);
 
 function fillRateLabel(
   field: string,
@@ -51,12 +45,11 @@ function fillRateLabel(
     : `${(rate * 100).toFixed(0)}% of events in this window`;
 }
 
-type SettingsSection = "labels" | "default" | "transfer" | "reset" | "debug";
+type SettingsSection = "labels" | "transfer" | "reset" | "debug";
 
 /** The left pane: one section is shown at a time, as in the Settings app. */
 const SECTIONS: NavListItem<SettingsSection>[] = [
   { id: "labels", label: "Label mapping" },
-  { id: "default", label: "Default profile" },
   { id: "transfer", label: "Export and import" },
   { id: "reset", label: "Remove and reset" },
   { id: "debug", label: "Debug (test cycle)" }, // DEBUG-HOOK
@@ -173,7 +166,7 @@ export const Settings = () => {
     if (!draft || issues.length > 0) return;
     setSaveState("saving");
     setSaveError(null);
-    save(draft)
+    save(draft, { keepFirstProfile: true })
       .then(() => {
         setSaveState("saved");
         void refetch();
@@ -348,211 +341,11 @@ export const Settings = () => {
               </Flex>
             </>
           )}
-          {section === "default" && (
-            <>
-              <Heading level={4}>Default profile settings</Heading>
-              <Flex flexDirection="column" gap={8}>
-                <Paragraph>
-                  These belong to the Default profile only: what it does when no
-                  rule matches, its security context, route matcher and pipeline
-                  ID. Other profiles keep their own on the Profiles tab. The
-                  label mapping above is the one part of this page shared by
-                  every profile.
-                </Paragraph>
-                <Flex gap={16} flexFlow="wrap">
-                  <Flex
-                    flexDirection="column"
-                    gap={2}
-                    style={{ minWidth: 220 }}
-                  >
-                    <Paragraph>Events with no rule</Paragraph>
-                    <Select
-                      value={draft.defaultSeverity.mode}
-                      onChange={(value) =>
-                        value &&
-                        setDraft((d) =>
-                          d
-                            ? {
-                                ...d,
-                                defaultSeverity: {
-                                  mode: value,
-                                  value: d.defaultSeverity.value,
-                                },
-                              }
-                            : d,
-                        )
-                      }
-                    >
-                      <Select.Content>
-                        <Select.Option value="leave">
-                          Leave severity untouched
-                        </Select.Option>
-                        <Select.Option value="set">
-                          Set a severity for them
-                        </Select.Option>
-                        <Select.Option value="flag">
-                          Set a severity and flag them
-                        </Select.Option>
-                      </Select.Content>
-                    </Select>
-                    <Hint>
-                      What happens to an event that no rule covers. &quot;Leave
-                      untouched&quot; (recommended) keeps whatever severity
-                      Dynatrace Intelligence already assigned -- possibly none.
-                      &quot;Set a severity&quot; always writes your chosen
-                      severity to those events. &quot;Set a severity and
-                      flag&quot; does the same but also marks the event so you
-                      can find every uncovered case later, e.g. in a Notebook
-                      query.
-                    </Hint>
-                  </Flex>
-
-                  {draft.defaultSeverity.mode !== "leave" && (
-                    <Flex
-                      flexDirection="column"
-                      gap={2}
-                      style={{ minWidth: 120 }}
-                    >
-                      <Paragraph>
-                        Severity for events with no rule (1-5)
-                      </Paragraph>
-                      <TextInput
-                        value={draft.defaultSeverity.value ?? ""}
-                        onChange={(value) =>
-                          setDraft((d) =>
-                            d
-                              ? {
-                                  ...d,
-                                  defaultSeverity: {
-                                    ...d.defaultSeverity,
-                                    value,
-                                  },
-                                }
-                              : d,
-                          )
-                        }
-                      />
-                      <Hint>1 = Critical ... 5 = Informational.</Hint>
-                    </Flex>
-                  )}
-
-                  <Flex
-                    flexDirection="column"
-                    gap={2}
-                    style={{ minWidth: 220 }}
-                  >
-                    <Paragraph>
-                      Security context (dt.security_context)
-                    </Paragraph>
-                    <Select
-                      value={draft.securityContext?.mode ?? "none"}
-                      onChange={(value) =>
-                        value &&
-                        setDraft((d) =>
-                          d
-                            ? {
-                                ...d,
-                                securityContext: {
-                                  mode: value,
-                                  value: d.securityContext?.value,
-                                },
-                              }
-                            : d,
-                        )
-                      }
-                    >
-                      <Select.Content>
-                        <Select.Option value="none">
-                          Do not set (leave as is)
-                        </Select.Option>
-                        <Select.Option value="field">
-                          Copy from an event field
-                        </Select.Option>
-                        <Select.Option value="constant">
-                          Set a fixed value
-                        </Select.Option>
-                      </Select.Content>
-                    </Select>
-                    <Hint>
-                      Decides who can see these events, because IAM policies
-                      match on it. Leave it off unless you know your policies:
-                      changing it can hide events from people who see them
-                      today.
-                    </Hint>
-                  </Flex>
-
-                  {draft.securityContext &&
-                    draft.securityContext.mode !== "none" && (
-                      <Flex
-                        flexDirection="column"
-                        gap={2}
-                        style={{ minWidth: 240 }}
-                      >
-                        <Paragraph>
-                          {draft.securityContext.mode === "field"
-                            ? "Event field"
-                            : "Value"}
-                        </Paragraph>
-                        <TextInput
-                          value={draft.securityContext.value ?? ""}
-                          placeholder={
-                            draft.securityContext.mode === "field"
-                              ? "primary_tags.bu"
-                              : "teamA"
-                          }
-                          onChange={(value) =>
-                            setDraft((d) =>
-                              d && d.securityContext
-                                ? {
-                                    ...d,
-                                    securityContext: {
-                                      ...d.securityContext,
-                                      value,
-                                    },
-                                  }
-                                : d,
-                            )
-                          }
-                        />
-                      </Flex>
-                    )}
-
-                  <MatcherField
-                    value={draft.routeMatcher}
-                    onChange={(value) =>
-                      setDraft((d) => (d ? { ...d, routeMatcher: value } : d))
-                    }
-                  />
-
-                  <Flex
-                    flexDirection="column"
-                    gap={2}
-                    style={{ minWidth: 280 }}
-                  >
-                    <Paragraph>Pipeline custom ID</Paragraph>
-                    <TextInput
-                      value={draft.pipelineCustomId}
-                      onChange={(value) =>
-                        setDraft((d) =>
-                          d ? { ...d, pipelineCustomId: value } : d,
-                        )
-                      }
-                    />
-                    <Hint>
-                      The stable identifier for the OpenPipeline pipeline this
-                      app generates and owns for the default profile. Leave this
-                      as is; for a second, independent pipeline create a profile
-                      on the Profiles tab.
-                    </Hint>
-                  </Flex>
-                </Flex>
-              </Flex>
-            </>
-          )}
           {section === "transfer" && <RulesTransfer />}
           {section === "reset" && <DangerZone registry={saved ?? draft} />}
-          {/* prettier-ignore: the release build deletes whole lines marked DEBUG-HOOK, so it stays on one */}
-          {DEBUG_ENABLED && section === "debug" && <DebugPanel />} {/* DEBUG-HOOK */}
+          {
+            DEBUG_ENABLED && section === "debug" && <DebugPanel /> // DEBUG-HOOK
+          }
         </Flex>
       </Flex>
       {issues.length > 0 && (

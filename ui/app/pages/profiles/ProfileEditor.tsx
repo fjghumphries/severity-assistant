@@ -10,15 +10,23 @@ import type { Profile } from "../../lib/types/registry";
 interface Props {
   profile: Profile;
   onChange: (patch: Partial<Profile>) => void;
+  /** The catch-all matches every event nobody else takes, so its own matcher is not used. */
+  hideMatcher?: boolean;
 }
 
 /** The per-profile settings: matcher, fallback severity and security context. */
-export const ProfileEditor = ({ profile: p, onChange }: Props) => (
+export const ProfileEditor = ({
+  profile: p,
+  onChange,
+  hideMatcher = false,
+}: Props) => (
   <Flex gap={24} flexWrap="wrap">
-    <MatcherField
-      value={p.routeMatcher}
-      onChange={(value) => onChange({ routeMatcher: value })}
-    />
+    {!hideMatcher && (
+      <MatcherField
+        value={p.routeMatcher}
+        onChange={(value) => onChange({ routeMatcher: value })}
+      />
+    )}
 
     <Flex flexDirection="column" gap={2} style={{ minWidth: 220 }}>
       <Paragraph>Events with no rule</Paragraph>

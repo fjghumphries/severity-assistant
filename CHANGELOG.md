@@ -3,6 +3,24 @@
 Newest first. Release notes with the downloads are on the
 [Releases page](https://github.com/fjghumphries/severity-assistant/releases).
 
+### 0.3.0 (2026-12-01)
+
+**Changed**
+- **Setup creates your first profile.** The third step is now "Your first profile": a name (for example Payments), then which events it matches (a label value, a custom matcher, or the catch-all). Nothing is called "Default" for new installs. It starts on a safe opt-in matcher until you choose, and nothing reaches an event until you publish and enable the route. Existing installs keep their first profile, still named Default until you rename it.
+- **No special Default profile, and a single catch-all instead.** The first profile ("Default") is now an ordinary profile: it can be renamed and removed (never the last one left). One profile can be marked the **catch-all** ("take every event no other profile takes") in its Edit dialog or when creating one. There is only ever one (a single stored field), its matcher is always "every event", and its route is always placed after the app's other routes, so a specific profile always wins. If another app route ends up below it, Pipeline says so and offers **Move to last**. A new route for a specific profile still goes first. The Settings "Default profile" section is hidden once that profile is removed.
+- **The first profile's settings moved from Settings to its Edit dialog on the Profiles screen** (matcher, fallback severity, security context), the same dialog every profile uses. Settings keeps only what is shared: the label mapping, export and import, and remove and reset. Saving Settings can no longer overwrite them.
+- **A profile with no rules that was never deployed is no longer flagged "needs attention"**; it shows "No rules yet" until there is something to publish.
+- **"Takes" is now "Matches"** in the Profiles table, its filter and the banner.
+- **The banner above Rules, Pipeline and Validate is bigger and more useful:** tinted in the profile's colour with a thick edge, the profile name, what it matches in plain words, its rules, pipeline and route status, and the next step as a button (for example "Review and deploy"). "All profiles" is now a button in it.
+- **"Takes" in plain English:** the Profiles table and the banner show the matcher in words (for example "Business Unit is trading"), and the pipeline id under the profile name is gone.
+
+**Documentation**
+- README, Help and the docs describe the first profile as an ordinary profile, the catch-all, the Setup step that creates the first profile, and the new profile banner.
+
+**Fixed**
+- **Removing a profile now deletes at once.** It used to take the profile out of the table only, and its rules, pipeline and route stayed until you also clicked Save profiles, so it looked removed when it was not. Now the rules, pipeline and route are deleted right away. You type the profile's name to confirm, and a backup option (ticked by default) downloads the profile's rules and settings, and its pipeline if deployed, first. If the pipeline cannot be uninstalled, nothing is removed.
+- **Validate looked empty when All profiles was selected.** Its scope was chosen once, when the page opened, so changing the profile list on the left afterwards left it filtering to a single profile's pipeline. It now follows the list: All profiles means every pipeline, a profile means that profile's (you can still switch by hand until the list changes again).
+
 ### 0.2.9 (2026-12-01)
 
 **Fixed**

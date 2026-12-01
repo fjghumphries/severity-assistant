@@ -22,9 +22,22 @@ import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import { CriticalIcon, PlusIcon } from "@dynatrace/strato-icons";
 
 import { useProfiles, useSharedRegistry } from "../lib/config/ProfileContext";
-import { DEFAULT_PROFILE_ID, removedProfileIds } from "../lib/config/profiles";
-import { deleteProfileRules } from "../lib/config/profileCleanup";
-import { useRefetchOnStatePrefix } from "../lib/config/stateEvents";
+import {
+  catchAllId,
+  DEFAULT_PROFILE_ID,
+  DEFAULT_PROFILE_NAME,
+  listProfiles,
+  removedProfileIds,
+  rulesKeyFor,
+} from "../lib/config/profiles";
+import {
+  clearProfileRules,
+  deleteProfileRules,
+} from "../lib/config/profileCleanup";
+import {
+  notifyStateChanged,
+  useRefetchOnStatePrefix,
+} from "../lib/config/stateEvents";
 import { useRuleCount } from "../lib/config/useRuleCount";
 import { useAllRules } from "../lib/config/useAllRules";
 import { usePendingProfiles } from "../lib/config/usePendingProfiles";
@@ -47,18 +60,35 @@ import {
   searchFilterItem,
   selectFilterItem,
 } from "../components/fleetFilters";
-import { useSaveProfiles } from "../lib/config/useRegistry";
+import { type ProfilesPatch, useSaveProfiles } from "../lib/config/useRegistry";
 import { SaveBar } from "../components/SaveBar";
 import { validateRegistry } from "../lib/config/validateRegistry";
 import {
   describeWriteError,
+  PIPELINES_SCHEMA_ID,
+  readLivePipeline,
   readPipelineIndex,
   readRouting,
 } from "../lib/deploy/pipelineApi";
+import {
+  downloadBackup,
+  downloadTextFile,
+  makeBackup,
+} from "../lib/backup/backupFile";
+import {
+  makeRulesExport,
+  rulesExportFileName,
+} from "../lib/backup/rulesExport";
+import { readAllRulesChecked } from "../lib/config/readAllRules";
 import { uninstallPipeline } from "../lib/deploy/uninstall";
-import { describeRouteStateFor } from "../lib/deploy/routing";
-import type { Profile } from "../lib/types/registry";
+import {
+  describeRouteStateFor,
+  isLastAppRoute,
+  type RoutingEntry,
+} from "../lib/deploy/routing";
+import type { Profile, RoleRegistry } from "../lib/types/registry";
 import { HelpTip } from "../components/HelpTip";
+import { describeMatcher, labelsFromRoles } from "../lib/config/matcherText";
 import { PageHeader } from "../components/PageHeader";
 import { useFlowStatus } from "../lib/config/FlowStatus";
 import { NewProfileWizard } from "./profiles/NewProfileWizard";
@@ -74,7 +104,7 @@ type RouteState = "absent" | "disabled" | "shadowed" | "live" | "outdated";
 interface Status {
   /** customId -> objectId of deployed pipelines; null while loading or unreadable. */
   pipelines: Map<string, string> | null;
-  routing: { pipelineId: string; enabled: boolean; matcher: string }[] | null;
+  routing: RoutingEntry[] | null;
 }
 
 /** One row of the table: the profile as drafted, plus whatever the tenant says about it. */
@@ -86,6 +116,8 @@ interface Row {
   pipelineCustomId: string;
   active: boolean;
   unsaved: boolean;
+  /** The one profile that takes every event no other profile takes. */
+  catchAll: boolean;
 }
 
 /** A row with what the filters and the status column need. */
@@ -95,6 +127,8 @@ interface FleetRow extends Row {
   status: ProfileStatusKey;
   ruleCount: number | null;
   ruleCountFailed: boolean;
+  /** The catch-all's route has another app route below it (it must be last). */
+  catchAllNotLast: boolean;
 }
 
 const STATUS_TONE: Record<
@@ -112,48 +146,46 @@ const STATUS_TONE: Record<
 };
 
 interface RemoveDialogProps {
-  profile: Profile | null;
+  profile: Pick<Row, "id" | "name" | "pipelineCustomId"> | null;
   deployed: boolean;
   checked: boolean;
-  onConfirm: () => void;
-  onUninstalled: () => void;
+  /** Does the whole removal (backup, uninstall, delete); rejects with a readable message on failure. */
+  onConfirm: (backup: boolean) => Promise<void>;
   onCancel: () => void;
 }
 
-/** Confirms removing a profile. If its pipeline is still deployed, the same step can uninstall the
- * pipeline and route (ticked by default), so a managed pipeline is not left behind in the tenant. */
+/**
+ * Removing a profile deletes it at once: its rules, and its pipeline and route from the tenant. Because
+ * that cannot be undone, the person types the profile's name to confirm, and can save a backup first:
+ * the profile's rules and settings (importable again under Settings) and, if deployed, its pipeline.
+ */
 const RemoveDialog = ({
   profile,
   deployed,
   checked,
   onConfirm,
-  onUninstalled,
   onCancel,
 }: RemoveDialogProps) => {
   const ruleCount =
     useRuleCount(profile?.id ?? DEFAULT_PROFILE_ID)?.total ?? null;
-  const [alsoUninstall, setAlsoUninstall] = useState(true);
+  const [backup, setBackup] = useState(true);
+  const [typed, setTyped] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const matches = profile !== null && typed.trim() === profile.name;
 
   const remove = async () => {
-    if (!profile) return;
+    if (!profile || !matches) return;
     setError(null);
-    if (deployed && alsoUninstall) {
-      setWorking(true);
-      try {
-        await uninstallPipeline(profile.pipelineCustomId);
-        onUninstalled();
-      } catch (e) {
-        setError(
-          `The pipeline could not be uninstalled, so the profile was not removed: ${describeWriteError(e)}`,
-        );
-        setWorking(false);
-        return;
-      }
+    setWorking(true);
+    try {
+      await onConfirm(backup);
+      setTyped("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
       setWorking(false);
     }
-    onConfirm();
   };
 
   return (
@@ -161,18 +193,31 @@ const RemoveDialog = ({
       title={`Remove profile "${profile?.name ?? ""}"?`}
       show={profile !== null}
       size="small"
-      onDismiss={() => !working && onCancel()}
+      onDismiss={() => {
+        if (working) return;
+        setTyped("");
+        setError(null);
+        onCancel();
+      }}
       footer={
         <Flex gap={8}>
           <Button
             variant="accent"
             color="critical"
-            disabled={working}
+            disabled={working || !matches}
             onClick={() => void remove()}
           >
             {working ? "Removing..." : "Remove profile"}
           </Button>
-          <Button variant="emphasized" disabled={working} onClick={onCancel}>
+          <Button
+            variant="default"
+            disabled={working}
+            onClick={() => {
+              setTyped("");
+              setError(null);
+              onCancel();
+            }}
+          >
             Cancel
           </Button>
         </Flex>
@@ -180,34 +225,33 @@ const RemoveDialog = ({
     >
       <Flex flexDirection="column" gap={12}>
         <Text>
-          Removing it deletes its {ruleCount ?? "stored"} rule
-          {ruleCount === 1 ? "" : "s"} from the app when you click Save
-          profiles. This cannot be undone.
+          This deletes now, and cannot be undone: its {ruleCount ?? "stored"}{" "}
+          rule{ruleCount === 1 ? "" : "s"}
+          {deployed ? ", and its pipeline and route in the tenant" : ""}.
+          Severities already written to events stay.
         </Text>
-        {deployed && (
-          <Checkbox
-            value={alsoUninstall}
-            onChange={setAlsoUninstall}
-            disabled={working}
-          >
-            Also uninstall its pipeline and route from the tenant (recommended)
-          </Checkbox>
-        )}
-        {deployed && !alsoUninstall && (
-          <Flex gap={8} alignItems="center">
-            <CriticalIcon />
-            <Text>
-              The pipeline stays deployed with nothing in the app pointing at
-              it, and events it takes keep their severities from it.
-            </Text>
-          </Flex>
-        )}
         {!deployed && !checked && (
           <Text>
-            Could not check whether its pipeline is still deployed: make sure it
-            is uninstalled.
+            Could not check whether its pipeline is deployed: if it is,
+            uninstall it on the Pipeline screen first.
           </Text>
         )}
+        <Checkbox value={backup} onChange={setBackup} disabled={working}>
+          Download a backup first: its rules and settings
+          {deployed ? " and its pipeline" : ""}
+        </Checkbox>
+        <Flex flexDirection="column" gap={2}>
+          <Paragraph>
+            Type <Strong>{profile?.name ?? ""}</Strong> to confirm
+          </Paragraph>
+          <TextInput
+            value={typed}
+            onChange={setTyped}
+            disabled={working}
+            placeholder={profile?.name ?? ""}
+            aria-label="Type the profile name to confirm"
+          />
+        </Flex>
         {error && (
           <Flex gap={8} alignItems="center">
             <CriticalIcon />
@@ -219,7 +263,7 @@ const RemoveDialog = ({
   );
 };
 
-/** Choose, create and configure profiles. The default profile's settings stay on the Settings tab. */
+/** Choose, create, configure and remove profiles. Every profile, including the first one, is edited here. */
 export const Profiles = () => {
   const navigate = useNavigate();
   const { registry, isLoading, isError, error, refetch } = useSharedRegistry();
@@ -276,16 +320,60 @@ export const Profiles = () => {
   useRefetchOnStatePrefix("severity-assistant.", loadStatus);
 
   const stored = useMemo(() => registry?.profiles ?? [], [registry]);
+  // Registry-level choices made in the edit dialog, saved with the profiles. undefined = unchanged.
+  const savedCatchAll = catchAllId(registry);
+  const [catchAllDraft, setCatchAllDraft] = useState<string | null | undefined>(
+    undefined,
+  );
+  const catchAll = catchAllDraft === undefined ? savedCatchAll : catchAllDraft;
+  const savedDefaultName =
+    registry?.defaultProfileName?.trim() || DEFAULT_PROFILE_NAME;
+  const [defaultNameDraft, setDefaultNameDraft] = useState<string | undefined>(
+    undefined,
+  );
+  const defaultName = defaultNameDraft ?? savedDefaultName;
+  // The first profile is the registry's own fields; its matcher, fallback and security context are
+  // drafted here like any other profile's and written back to those fields on save.
+  type FirstFields = Pick<
+    RoleRegistry,
+    "routeMatcher" | "defaultSeverity" | "securityContext"
+  >;
+  const savedFirst: FirstFields | null = registry
+    ? {
+        routeMatcher: registry.routeMatcher,
+        defaultSeverity: registry.defaultSeverity,
+        securityContext: registry.securityContext ?? { mode: "none" },
+      }
+    : null;
+  const [firstDraft, setFirstDraft] = useState<FirstFields | undefined>(
+    undefined,
+  );
+  const firstFields = firstDraft ?? savedFirst;
   const dirty =
-    draft !== null && JSON.stringify(draft) !== JSON.stringify(stored);
+    draft !== null &&
+    (JSON.stringify(draft) !== JSON.stringify(stored) ||
+      (firstDraft !== undefined &&
+        JSON.stringify(firstDraft) !== JSON.stringify(savedFirst)) ||
+      (catchAllDraft !== undefined && catchAllDraft !== savedCatchAll) ||
+      (defaultNameDraft !== undefined &&
+        defaultNameDraft.trim() !== savedDefaultName));
   const issues = useMemo(
     () =>
       registry && draft
-        ? validateRegistry({ ...registry, profiles: draft }).filter((i) =>
-            i.field.startsWith("profiles."),
+        ? validateRegistry({
+            ...registry,
+            ...(firstDraft ?? {}),
+            profiles: draft,
+          }).filter(
+            (i) =>
+              i.field.startsWith("profiles.") ||
+              // the first profile's own fields
+              /^(routeMatcher|defaultSeverity|securityContext|pipelineCustomId)/.test(
+                i.field,
+              ),
           )
         : [],
-    [registry, draft],
+    [registry, draft, firstDraft],
   );
   const shownIssues = useMemo(
     () =>
@@ -318,37 +406,48 @@ export const Profiles = () => {
   // The matcher the route should have is the SAVED one; unsaved edits in the table are not applied yet.
   const savedMatcherOf = useCallback(
     (row: Row): string =>
-      (row.isDefault
-        ? registry?.routeMatcher
-        : stored.find((p) => p.id === row.id)?.routeMatcher) ??
-      row.routeMatcher,
-    [registry, stored],
+      savedCatchAll === row.id
+        ? "true"
+        : ((row.isDefault
+            ? registry?.routeMatcher
+            : stored.find((p) => p.id === row.id)?.routeMatcher) ??
+          row.routeMatcher),
+    [registry, stored, savedCatchAll],
   );
 
   const rows: Row[] = useMemo(() => {
     if (!registry || !draft) return [];
     const storedIds = new Set(stored.map((p) => p.id));
     return [
-      {
-        id: DEFAULT_PROFILE_ID,
-        name: "Default",
-        isDefault: true,
-        routeMatcher: registry.routeMatcher,
-        pipelineCustomId: registry.pipelineCustomId,
-        active: profileId === DEFAULT_PROFILE_ID,
-        unsaved: false,
-      },
+      ...(registry.defaultProfileRemoved
+        ? []
+        : [
+            {
+              id: DEFAULT_PROFILE_ID,
+              name: defaultName,
+              isDefault: true,
+              routeMatcher:
+                catchAll === DEFAULT_PROFILE_ID
+                  ? "true"
+                  : (firstFields?.routeMatcher ?? registry.routeMatcher),
+              pipelineCustomId: registry.pipelineCustomId,
+              active: profileId === DEFAULT_PROFILE_ID,
+              unsaved: false,
+              catchAll: catchAll === DEFAULT_PROFILE_ID,
+            },
+          ]),
       ...draft.map((p) => ({
         id: p.id,
         name: p.name,
         isDefault: false,
-        routeMatcher: p.routeMatcher,
+        routeMatcher: catchAll === p.id ? "true" : p.routeMatcher,
         pipelineCustomId: p.pipelineCustomId,
         active: profileId === p.id,
         unsaved: !storedIds.has(p.id),
+        catchAll: catchAll === p.id,
       })),
     ];
-  }, [registry, draft, stored, profileId]);
+  }, [registry, draft, stored, profileId, catchAll, defaultName, firstFields]);
 
   const update = (id: string, patch: Partial<Profile>) => {
     setTouched((t) => new Set(t).add(id));
@@ -394,9 +493,14 @@ export const Profiles = () => {
           status: statusKeyOf(r),
           ruleCount: read && !read.failed ? read.rules.length : null,
           ruleCountFailed: read?.failed ?? false,
+          catchAllNotLast: (() => {
+            if (savedCatchAll !== r.id || !status.routing) return false;
+            const objectId = status.pipelines?.get(r.pipelineCustomId);
+            return objectId ? !isLastAppRoute(status.routing, objectId) : false;
+          })(),
         };
       }),
-    [rows, allRules, statusKeyOf],
+    [rows, allRules, statusKeyOf, savedCatchAll, status],
   );
 
   const [tab, setTab] = useState<ProfileTab>("all");
@@ -415,6 +519,13 @@ export const Profiles = () => {
     };
   }, [allRules]);
 
+  const onlyOneProfile = listProfiles(registry).length <= 1;
+
+  const matcherLabels = useMemo(
+    () => labelsFromRoles(registry?.roles ?? []),
+    [registry],
+  );
+
   const columns: DataTableColumnDef<FleetRow>[] = useMemo(
     () => [
       {
@@ -422,34 +533,40 @@ export const Profiles = () => {
         header: "Profile",
         accessor: "name",
         cell: ({ rowData }: { rowData: FleetRow }) => (
-          <Flex flexDirection="column" gap={2}>
-            <Flex alignItems="center" gap={8}>
-              <Strong>{rowData.name || "(unnamed)"}</Strong>
-              {rowData.unsaved && (
-                <Chip color="warning" size="condensed">
-                  Unsaved
-                </Chip>
-              )}
-            </Flex>
-            <Text textStyle="small">
-              <Code>{rowData.pipelineCustomId}</Code>
-            </Text>
+          <Flex alignItems="center" gap={8}>
+            <Strong>{rowData.name || "(unnamed)"}</Strong>
+            {rowData.catchAll && (
+              <Chip color="primary" size="condensed">
+                Catch-all
+              </Chip>
+            )}
+            {rowData.unsaved && (
+              <Chip color="warning" size="condensed">
+                Unsaved
+              </Chip>
+            )}
           </Flex>
         ),
       },
       {
         id: "matcher",
-        header: "Takes",
+        header: "Matches",
         accessor: (row: FleetRow) =>
-          row.routeMatcher.trim() || "(matcher not set)",
+          row.catchAll
+            ? "Every event no other profile takes"
+            : (describeMatcher(row.routeMatcher, matcherLabels) ??
+              (row.routeMatcher.trim() || "(matcher not set)")),
         cell: ({ rowData }: { rowData: FleetRow }) => {
           const m = rowData.routeMatcher.trim();
-          return m === "true" ? (
-            <Text>Every event</Text>
-          ) : m === "" ? (
-            <Text>(matcher not set)</Text>
-          ) : (
-            <Code>{m}</Code>
+          if (rowData.catchAll)
+            return <Text>Every event no other profile takes</Text>;
+          if (m === "") return <Text>(matcher not set)</Text>;
+          const plain = describeMatcher(m, matcherLabels);
+          // Wrapped, never cut off; the exact matcher is one hover away.
+          return (
+            <span title={m} style={{ whiteSpace: "normal" }}>
+              {plain !== null ? <Text>{plain}</Text> : <Code>{m}</Code>}
+            </span>
           );
         },
       },
@@ -514,30 +631,30 @@ export const Profiles = () => {
             >
               Open
             </Button>
-            <Button
-              variant="emphasized"
-              onClick={() =>
-                rowData.isDefault
-                  ? navigate("/settings")
-                  : setEditing(rowData.id)
-              }
-            >
+            <Button variant="emphasized" onClick={() => setEditing(rowData.id)}>
               Edit
             </Button>
-            {!rowData.isDefault && (
+            <span
+              title={
+                onlyOneProfile
+                  ? "It is the only profile: create another before removing it"
+                  : undefined
+              }
+            >
               <Button
                 variant="emphasized"
                 color="critical"
+                disabled={onlyOneProfile}
                 onClick={() => setRemoving(rowData.id)}
               >
                 Remove
               </Button>
-            )}
+            </span>
           </Flex>
         ),
       },
     ],
-    [navigate, setProfileId],
+    [navigate, setProfileId, matcherLabels, onlyOneProfile],
   );
 
   if (isLoading || draft === null || !registry) {
@@ -556,12 +673,101 @@ export const Profiles = () => {
     );
   }
 
-  const createProfile = async (p: Profile) => {
+  const createProfile = async (p: Profile, options: { catchAll: boolean }) => {
     const next = [...draft, p];
-    await saveProfiles(next);
+    // Making it the catch-all moves the single flag to it: there is never a second one.
+    await saveProfiles(
+      next,
+      options.catchAll ? { catchAllProfileId: p.id } : {},
+    );
     setDraft(next);
     await refetch();
     setProfileId(p.id);
+    void loadStatus();
+    refreshFlowStatus();
+  };
+
+  /** Removes a profile at once: optional backup, then its pipeline and route, the profile, its rules. */
+  const removeProfileNow = async (
+    p: Pick<Row, "id" | "name" | "pipelineCustomId" | "isDefault"> | null,
+    withBackup: boolean,
+  ) => {
+    if (!p || !registry) return;
+    if (listProfiles(registry).length <= 1)
+      throw new Error(
+        "It is the only profile. Create another one before removing it.",
+      );
+    const live = await readLivePipeline(p.pipelineCustomId).catch(() => null);
+    if (withBackup) {
+      const all = await readAllRulesChecked({ ...registry, profiles: stored });
+      const read = all.find((x) => x.profileId === p.id);
+      if (!read || read.failed)
+        throw new Error(
+          "Its rules could not be read to back them up, so nothing was removed.",
+        );
+      // The first profile is the registry's own fields, so its backup carries the whole registry.
+      const file = makeRulesExport(
+        p.isDefault
+          ? registry
+          : { ...registry, profiles: stored.filter((x) => x.id === p.id) },
+        { [p.id]: read.rules },
+      );
+      downloadTextFile(
+        JSON.stringify(file, null, 2),
+        rulesExportFileName(file.createdAt),
+      );
+      if (live)
+        downloadBackup(makeBackup("pipeline", PIPELINES_SCHEMA_ID, live));
+    }
+    if (live) {
+      try {
+        await uninstallPipeline(p.pipelineCustomId);
+      } catch (e) {
+        throw new Error(
+          `Its pipeline could not be uninstalled, so nothing was removed: ${describeWriteError(e)}`,
+          { cause: e },
+        );
+      }
+    }
+    // Removing the catch-all also clears the flag, so nothing is left pointing at it.
+    const clearCatchAll =
+      savedCatchAll === p.id ? { catchAllProfileId: null } : {};
+    if (p.isDefault) {
+      await saveProfiles(stored, {
+        ...clearCatchAll,
+        defaultProfileRemoved: true,
+      });
+    } else {
+      await saveProfiles(
+        stored.filter((x) => x.id !== p.id),
+        clearCatchAll,
+      );
+      setDraft((d) => (d ? d.filter((x) => x.id !== p.id) : d));
+    }
+    await refetch();
+    try {
+      if (p.isDefault) await clearProfileRules(p.id);
+      else await deleteProfileRules(p.id);
+      setCleanupNote(
+        `Removed "${p.name}": its rules${live ? ", pipeline and route" : ""} are deleted.`,
+      );
+    } catch {
+      setCleanupNote(
+        `Removed "${p.name}", but its stored rules could not be deleted. They are no longer used.`,
+      );
+    }
+    notifyStateChanged(rulesKeyFor(p.id));
+    if (profileId === p.id) {
+      const left = listProfiles({
+        ...registry,
+        defaultProfileRemoved: p.isDefault
+          ? true
+          : registry.defaultProfileRemoved,
+        profiles: p.isDefault ? stored : stored.filter((x) => x.id !== p.id),
+      });
+      setProfileId(left[0]?.id ?? DEFAULT_PROFILE_ID);
+    }
+    setRemoving(null);
     void loadStatus();
     refreshFlowStatus();
   };
@@ -570,8 +776,18 @@ export const Profiles = () => {
     setSaveState("saving");
     setSaveError(null);
     const removed = removedProfileIds(stored, draft);
-    saveProfiles(draft)
+    const patch: ProfilesPatch = {};
+    if (catchAllDraft !== undefined) patch.catchAllProfileId = catchAllDraft;
+    if (defaultNameDraft !== undefined)
+      patch.defaultProfileName = defaultNameDraft.trim();
+    if (firstDraft !== undefined) patch.firstProfile = firstDraft;
+    saveProfiles(draft, patch)
       .then(() => refetch())
+      .then(() => {
+        setCatchAllDraft(undefined);
+        setDefaultNameDraft(undefined);
+        setFirstDraft(undefined);
+      })
       .then(async () => {
         const results = await Promise.allSettled(
           removed.map((id) => deleteProfileRules(id)),
@@ -600,8 +816,8 @@ export const Profiles = () => {
   };
 
   const editingProfile = draft.find((p) => p.id === editing) ?? null;
-  const removingProfile = draft.find((p) => p.id === removing) ?? null;
-  const pendingRemovals = removedProfileIds(stored, draft).length;
+  const removingProfile = rows.find((r) => r.id === removing) ?? null;
+  const editingRow = rows.find((r) => r.id === editing) ?? null;
 
   return (
     <Flex flexDirection="column" padding={24} gap={16}>
@@ -722,7 +938,7 @@ export const Profiles = () => {
             ] as ProfileStatusKey[]
           ).map((k) => ({ value: k, label: PROFILE_STATUS_LABEL[k] })),
         )}
-        {selectFilterItem("breadth", "Takes", [
+        {selectFilterItem("breadth", "Matches", [
           { value: "every", label: "Every event" },
           { value: "narrow", label: "A subset" },
           { value: "unset", label: "Matcher not set" },
@@ -764,12 +980,6 @@ export const Profiles = () => {
         </Text>
       )}
 
-      {pendingRemovals > 0 && (
-        <Text>
-          {pendingRemovals} profile{pendingRemovals === 1 ? "" : "s"} will be
-          removed, and the stored rules deleted, when you click Save profiles.
-        </Text>
-      )}
       {cleanupNote && <Text>{cleanupNote}</Text>}
 
       <SaveBar
@@ -783,12 +993,15 @@ export const Profiles = () => {
         onDiscard={() => {
           setDraft(null);
           setTouched(new Set());
+          setCatchAllDraft(undefined);
+          setDefaultNameDraft(undefined);
+          setFirstDraft(undefined);
         }}
       />
 
       <Modal
-        title={`Edit profile "${editingProfile?.name ?? ""}"`}
-        show={editingProfile !== null}
+        title={`Edit profile "${editingRow?.name ?? ""}"`}
+        show={editingRow !== null}
         size="large"
         onDismiss={() => setEditing(null)}
         footer={
@@ -804,22 +1017,74 @@ export const Profiles = () => {
           </Flex>
         }
       >
-        {editingProfile && (
+        {editingRow && (
           <Flex flexDirection="column" gap={12}>
             <Flex flexDirection="column" gap={2} style={{ maxWidth: 360 }}>
               <Paragraph>Name</Paragraph>
               <TextInput
-                value={editingProfile.name}
-                onChange={(value) => update(editingProfile.id, { name: value })}
+                value={editingRow.name}
+                onChange={(value) =>
+                  editingRow.isDefault
+                    ? setDefaultNameDraft(value)
+                    : update(editingRow.id, { name: value })
+                }
               />
             </Flex>
-            <ProfileEditor
-              profile={editingProfile}
-              onChange={(patch) => update(editingProfile.id, patch)}
-            />
+            <Flex flexDirection="column" gap={4}>
+              <Checkbox
+                value={catchAll === editingRow.id}
+                onChange={(checked) =>
+                  setCatchAllDraft(
+                    checked
+                      ? editingRow.id
+                      : catchAll === editingRow.id
+                        ? null
+                        : catchAllDraft,
+                  )
+                }
+              >
+                Catch-all: take every event no other profile takes
+              </Checkbox>
+              <Text>
+                A catch-all is always placed after the other profiles, so a
+                specific profile always wins. There can be only one
+                {catchAll !== null && catchAll !== editingRow.id
+                  ? `: ticking this moves it from "${rows.find((r) => r.id === catchAll)?.name ?? "another profile"}".`
+                  : "."}
+              </Text>
+            </Flex>
+            {editingRow.isDefault
+              ? firstFields && (
+                  <ProfileEditor
+                    profile={{
+                      id: DEFAULT_PROFILE_ID,
+                      name: defaultName,
+                      pipelineCustomId: registry.pipelineCustomId,
+                      ...firstFields,
+                    }}
+                    hideMatcher={catchAll === DEFAULT_PROFILE_ID}
+                    onChange={(patch) =>
+                      setFirstDraft({
+                        routeMatcher:
+                          patch.routeMatcher ?? firstFields.routeMatcher,
+                        defaultSeverity:
+                          patch.defaultSeverity ?? firstFields.defaultSeverity,
+                        securityContext:
+                          patch.securityContext ?? firstFields.securityContext,
+                      })
+                    }
+                  />
+                )
+              : editingProfile && (
+                  <ProfileEditor
+                    profile={editingProfile}
+                    hideMatcher={catchAll === editingProfile.id}
+                    onChange={(patch) => update(editingProfile.id, patch)}
+                  />
+                )}
             <Text>
-              Pipeline: {editingProfile.pipelineCustomId}. Changes are stored
-              when you click Save profiles.
+              Pipeline: {editingRow.pipelineCustomId}. Changes are stored when
+              you click Save profiles.
             </Text>
           </Flex>
         )}
@@ -834,20 +1099,16 @@ export const Profiles = () => {
       )}
 
       <RemoveDialog
+        key={removingProfile?.id ?? "none"}
         profile={removingProfile}
         deployed={Boolean(
           removingProfile &&
           status.pipelines?.has(removingProfile.pipelineCustomId),
         )}
         checked={status.pipelines !== null}
-        onConfirm={() => {
-          setDraft(draft.filter((x) => x.id !== removing));
-          setRemoving(null);
-        }}
-        onUninstalled={() => {
-          void loadStatus();
-          refreshFlowStatus();
-        }}
+        onConfirm={(withBackup) =>
+          removeProfileNow(removingProfile, withBackup)
+        }
         onCancel={() => setRemoving(null)}
       />
     </Flex>

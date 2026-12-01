@@ -56,9 +56,7 @@ export function NavList<T extends string>({
                 : undefined,
             }}
           >
-            <Text textStyle={on ? "base-emphasized" : "base"}>
-              {it.label}
-            </Text>
+            <Text textStyle={on ? "base-emphasized" : "base"}>{it.label}</Text>
             {it.trailing}
           </button>
         );

@@ -12,18 +12,18 @@ import { Button } from "@dynatrace/strato-components/buttons";
 import { Modal } from "@dynatrace/strato-components/overlays";
 
 import { matcherProblems } from "../../lib/compiler/syntax";
-import { newProfile } from "../../lib/config/profiles";
+import { listProfiles, newProfile } from "../../lib/config/profiles";
 import type { Profile, RoleRegistry } from "../../lib/types/registry";
 
 interface Props {
   /** The registry including the profiles drafted so far, so a new id never collides. */
   registry: RoleRegistry;
   /** Stores the profile; rejects with the reason if it could not be saved. */
-  onCreate: (profile: Profile) => Promise<void>;
+  onCreate: (profile: Profile, options: { catchAll: boolean }) => Promise<void>;
   onClose: () => void;
 }
 
-type Take = "label" | "custom";
+type Take = "label" | "custom" | "catchall";
 
 const STEPS = ["Name", "Which events", "Review"];
 
@@ -54,11 +54,14 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
 
   const role = roles.find((r) => r.role === roleId) ?? null;
   const matcher =
-    take === "label"
-      ? role && value.trim()
-        ? `matchesValue(${role.field}, "${quote(value.trim())}")`
-        : ""
-      : custom.trim();
+    take === "catchall"
+      ? "true"
+      : take === "label"
+        ? role && value.trim()
+          ? `matchesValue(${role.field}, "${quote(value.trim())}")`
+          : ""
+        : custom.trim();
+  const existingCatchAll = listProfiles(registry).find((p) => p.catchAll);
   const problems = useMemo(
     () => (matcher ? matcherProblems(matcher) : []),
     [matcher],
@@ -83,7 +86,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
     };
     setState("saving");
     setError(null);
-    onCreate(profile)
+    onCreate(profile, { catchAll: take === "catchall" })
       .then(onClose)
       .catch((e: Error) => {
         setState("error");
@@ -151,7 +154,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
 
         {step === 1 && (
           <Flex flexDirection="column" gap={16}>
-            <Paragraph>Which events should it take?</Paragraph>
+            <Paragraph>Which events should it match?</Paragraph>
             <Select value={take} onChange={(v) => v && setTake(v)}>
               <Select.Content>
                 {roles.length > 0 && (
@@ -162,10 +165,27 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
                 <Select.Option value="custom">
                   A custom matcher (advanced)
                 </Select.Option>
+                <Select.Option value="catchall">
+                  Catch-all: every event no other profile takes
+                </Select.Option>
               </Select.Content>
             </Select>
 
-            {take === "label" ? (
+            {take === "catchall" ? (
+              <Flex flexDirection="column" gap={8}>
+                <Text>
+                  A catch-all takes whatever the other profiles do not, so it is
+                  always placed after them: a specific profile always wins.
+                  There can be only one.
+                </Text>
+                {existingCatchAll && (
+                  <Strong>
+                    {existingCatchAll.name} is the catch-all now. Creating this
+                    one moves the catch-all to it.
+                  </Strong>
+                )}
+              </Flex>
+            ) : take === "label" ? (
               <Flex gap={12} flexWrap="wrap" alignItems="flex-end">
                 <Flex flexDirection="column" gap={2} style={{ minWidth: 200 }}>
                   <Paragraph>Label</Paragraph>
@@ -247,7 +267,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
                 <Strong>Name:</Strong> {name.trim()}
               </Text>
               <Text>
-                <Strong>Takes:</Strong> <Code>{matcher}</Code>
+                <Strong>Matches:</Strong> <Code>{matcher}</Code>
               </Text>
               <Text>
                 Nothing is deployed or routed yet. Add rules, then deploy and

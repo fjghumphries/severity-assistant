@@ -1,5 +1,6 @@
 import { emptyRegistry, RoleRegistry } from "../types/registry";
 import {
+  catchAllId,
   DEFAULT_PROFILE_ID,
   DEFAULT_RULES_KEY,
   effectiveRegistry,
@@ -72,5 +73,67 @@ describe("removedProfileIds", () => {
     expect(removedProfileIds([a, b], [a])).toEqual([b.id]);
     expect(removedProfileIds([a], [a])).toEqual([]);
     expect(removedProfileIds([], [a])).toEqual([]);
+  });
+});
+
+describe("catch-all and the removable first profile", () => {
+  const withProfiles = (): RoleRegistry => ({
+    ...reg(),
+    profiles: [
+      { ...newProfile("Team A", reg()), routeMatcher: 'matchesValue(x, "a")' },
+    ],
+  });
+
+  it("there is at most one catch-all, by construction", () => {
+    const r = { ...withProfiles(), catchAllProfileId: "team-a" };
+    expect(
+      listProfiles(r)
+        .filter((p) => p.catchAll)
+        .map((p) => p.id),
+    ).toEqual(["team-a"]);
+    // pointing the single field elsewhere moves it; it can never list two
+    const moved = { ...r, catchAllProfileId: DEFAULT_PROFILE_ID };
+    expect(
+      listProfiles(moved)
+        .filter((p) => p.catchAll)
+        .map((p) => p.id),
+    ).toEqual([DEFAULT_PROFILE_ID]);
+  });
+
+  it("a catch-all that no longer exists counts as none", () => {
+    expect(
+      catchAllId({ ...withProfiles(), catchAllProfileId: "gone" }),
+    ).toBeNull();
+    expect(catchAllId(withProfiles())).toBeNull();
+  });
+
+  it("the catch-all always matches every event, whatever matcher was stored", () => {
+    const r = { ...withProfiles(), catchAllProfileId: "team-a" };
+    expect(effectiveRegistry(r, "team-a").routeMatcher).toBe("true");
+    const d = { ...r, catchAllProfileId: DEFAULT_PROFILE_ID, routeMatcher: "" };
+    expect(effectiveRegistry(d, DEFAULT_PROFILE_ID).routeMatcher).toBe("true");
+    // a profile that is not the catch-all keeps its own matcher
+    expect(effectiveRegistry(r, DEFAULT_PROFILE_ID).routeMatcher).toBe("true");
+    expect(
+      effectiveRegistry(
+        { ...r, catchAllProfileId: DEFAULT_PROFILE_ID },
+        "team-a",
+      ).routeMatcher,
+    ).toBe('matchesValue(x, "a")');
+  });
+
+  it("the first profile can be renamed and removed, and the others stay", () => {
+    const r = {
+      ...withProfiles(),
+      defaultProfileName: "Main",
+    };
+    expect(listProfiles(r)[0]).toMatchObject({
+      id: DEFAULT_PROFILE_ID,
+      name: "Main",
+    });
+    const gone = { ...r, defaultProfileRemoved: true };
+    expect(listProfiles(gone).map((p) => p.id)).toEqual(["team-a"]);
+    expect(resolveProfileId(gone, DEFAULT_PROFILE_ID)).toBe("team-a");
+    expect(resolveProfileId(gone, null)).toBe("team-a");
   });
 });

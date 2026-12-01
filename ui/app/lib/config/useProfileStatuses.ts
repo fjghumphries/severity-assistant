@@ -4,7 +4,7 @@ import { readPipelineIndex, readRouting } from "../deploy/pipelineApi";
 import { describeRouteStateFor } from "../deploy/routing";
 import type { ProfileStatusKey } from "../fleet/fleet";
 import { useSharedRegistry } from "./ProfileContext";
-import { DEFAULT_PROFILE_ID, listProfiles } from "./profiles";
+import { effectiveRegistry, listProfiles } from "./profiles";
 import { useRefetchOnStatePrefix } from "./stateEvents";
 import { usePendingProfiles } from "./usePendingProfiles";
 
@@ -50,19 +50,12 @@ export function useProfileStatuses(): Map<string, ProfileStatusKey> {
     const out = new Map<string, ProfileStatusKey>();
     if (!registry) return out;
     for (const p of listProfiles(registry)) {
-      const profile =
-        p.id === DEFAULT_PROFILE_ID
-          ? {
-              customId: registry.pipelineCustomId,
-              matcher: registry.routeMatcher,
-            }
-          : (() => {
-              const x = registry.profiles?.find((q) => q.id === p.id);
-              return {
-                customId: x?.pipelineCustomId ?? "",
-                matcher: x?.routeMatcher ?? "",
-              };
-            })();
+      // The catch-all always matches every event, so ask for the effective registry's matcher.
+      const eff = effectiveRegistry(registry, p.id);
+      const profile = {
+        customId: eff.pipelineCustomId,
+        matcher: eff.routeMatcher,
+      };
       if (!live) {
         out.set(p.id, "loading");
         continue;

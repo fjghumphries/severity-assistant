@@ -7,6 +7,7 @@ import {
   Profile,
   RoleRegistry,
 } from "../types/registry";
+import { listProfiles } from "./profiles";
 import { notifyStateChanged, useRefetchOnStateChange } from "./stateEvents";
 
 /**
@@ -93,13 +94,35 @@ async function readStoredRegistry(): Promise<RoleRegistry | null> {
 export function useSaveRegistry() {
   const { execute } = useSetAppState();
 
-  return async (registry: RoleRegistry) => {
+  /**
+   * `keepFirstProfile`: the screen saving does not edit the first profile (Settings), so its fields
+   * (matcher, fallback, security context, pipeline id, name, catch-all, removed) come from what is
+   * stored now, never from a draft loaded earlier. Setup edits them and leaves this off.
+   */
+  return async (
+    registry: RoleRegistry,
+    options: { keepFirstProfile?: boolean } = {},
+  ) => {
     const stored = await readStoredRegistry();
     const next: RoleRegistry = {
       ...registry,
       maxConditionsPerRule: derivedMaxConditions(registry.roles),
       profiles: stored?.profiles ?? registry.profiles,
     };
+    if (options.keepFirstProfile && stored) {
+      next.routeMatcher = stored.routeMatcher;
+      next.defaultSeverity = stored.defaultSeverity;
+      next.securityContext = stored.securityContext;
+      next.pipelineCustomId = stored.pipelineCustomId;
+      for (const key of [
+        "catchAllProfileId",
+        "defaultProfileName",
+        "defaultProfileRemoved",
+      ] as const) {
+        if (stored[key] === undefined) delete next[key];
+        else (next as unknown as Record<string, unknown>)[key] = stored[key];
+      }
+    }
     await execute({
       key: REGISTRY_STATE_KEY,
       body: { value: JSON.stringify(next) },
@@ -110,14 +133,53 @@ export function useSaveRegistry() {
 
 /** Writes only the profiles (Profiles screen), on top of whatever is stored now, so shared
  * settings changed elsewhere are kept. */
+/** Registry-level facts about the profiles, saved together with them. A missing key keeps what is
+ * stored; `null` clears it. The catch-all is ONE field, so two catch-alls cannot be stored. */
+export interface ProfilesPatch {
+  /** New settings for the first profile (it is the registry's own fields). */
+  firstProfile?: Pick<
+    RoleRegistry,
+    "routeMatcher" | "defaultSeverity" | "securityContext"
+  >;
+  catchAllProfileId?: string | null;
+  defaultProfileName?: string | null;
+  defaultProfileRemoved?: boolean;
+}
+
 export function useSaveProfiles() {
   const { execute } = useSetAppState();
 
-  return async (profiles: Profile[]) => {
+  return async (profiles: Profile[], patch: ProfilesPatch = {}) => {
     const base = (await readStoredRegistry()) ?? emptyRegistry();
+    const next: RoleRegistry = { ...base, profiles };
+    if (patch.firstProfile) {
+      next.routeMatcher = patch.firstProfile.routeMatcher;
+      next.defaultSeverity = patch.firstProfile.defaultSeverity;
+      next.securityContext = patch.firstProfile.securityContext;
+    }
+    if ("catchAllProfileId" in patch) {
+      if (patch.catchAllProfileId)
+        next.catchAllProfileId = patch.catchAllProfileId;
+      else delete next.catchAllProfileId;
+    }
+    if ("defaultProfileName" in patch) {
+      const n = patch.defaultProfileName?.trim();
+      if (n) next.defaultProfileName = n;
+      else delete next.defaultProfileName;
+    }
+    if (patch.defaultProfileRemoved !== undefined) {
+      if (patch.defaultProfileRemoved) next.defaultProfileRemoved = true;
+      else delete next.defaultProfileRemoved;
+    }
+    // A catch-all that is no longer a profile is dropped, never left pointing at nothing.
+    if (
+      next.catchAllProfileId &&
+      !listProfiles(next).some((p) => p.id === next.catchAllProfileId)
+    )
+      delete next.catchAllProfileId;
     await execute({
       key: REGISTRY_STATE_KEY,
-      body: { value: JSON.stringify({ ...base, profiles }) },
+      body: { value: JSON.stringify(next) },
     });
     notifyStateChanged(REGISTRY_STATE_KEY);
   };

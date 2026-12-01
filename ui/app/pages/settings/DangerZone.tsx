@@ -374,9 +374,7 @@ export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
           <Text>
             <Strong>In the app, deleted for good:</Strong>
           </Text>
-          <Text>
-            - The label mapping and the default profile&apos;s settings.
-          </Text>
+          <Text>- The label mapping and every profile&apos;s settings.</Text>
           <Text>
             - All {profiles.length} profile{profiles.length === 1 ? "" : "s"}{" "}
             and their rules.

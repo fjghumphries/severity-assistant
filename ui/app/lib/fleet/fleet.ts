@@ -46,6 +46,10 @@ export interface ProfileFacts {
   status: ProfileStatusKey;
   /** Stored rules, or null while they are still being read (or could not be). */
   ruleCount: number | null;
+  /** True for the one profile that takes every event no other profile takes. */
+  catchAll?: boolean;
+  /** True when this is the catch-all and another app route sits below its route. */
+  catchAllNotLast?: boolean;
 }
 
 export interface ProfileFilters {
@@ -281,19 +285,31 @@ export interface ProfileKpis {
   empty: number;
 }
 
+const ATTENTION: ProfileStatusKey[] = [
+  "not-deployed",
+  "outdated",
+  "changes-pending",
+  "shadowed",
+];
+
+/** Something an admin has to act on. A profile with no rules that was never deployed is just empty:
+ * there is nothing to publish yet, so it is not flagged. */
+export function needsAttention(
+  r: Pick<ProfileFacts, "status" | "ruleCount"> &
+    Partial<Pick<ProfileFacts, "catchAllNotLast">>,
+): boolean {
+  if (r.catchAllNotLast) return true;
+  if (r.status === "not-deployed" && r.ruleCount === 0) return false;
+  return ATTENTION.includes(r.status);
+}
+
 export function profileKpis(
-  rows: Pick<ProfileFacts, "status" | "ruleCount">[],
+  rows: Pick<ProfileFacts, "status" | "ruleCount" | "catchAllNotLast">[],
 ): ProfileKpis {
-  const attentionStates: ProfileStatusKey[] = [
-    "not-deployed",
-    "outdated",
-    "changes-pending",
-    "shadowed",
-  ];
   return {
     profiles: rows.length,
     live: rows.filter((r) => r.status === "live").length,
-    attention: rows.filter((r) => attentionStates.includes(r.status)).length,
+    attention: rows.filter(needsAttention).length,
     empty: rows.filter((r) => r.ruleCount === 0).length,
   };
 }
@@ -321,19 +337,12 @@ export function ruleKpis(rows: RuleRow[]): RuleKpis {
 
 export type ProfileTab = "all" | "attention" | "live" | "empty";
 
-const ATTENTION: ProfileStatusKey[] = [
-  "not-deployed",
-  "outdated",
-  "changes-pending",
-  "shadowed",
-];
-
 export function inProfileTab(r: ProfileFacts, tab: ProfileTab): boolean {
   switch (tab) {
     case "all":
       return true;
     case "attention":
-      return ATTENTION.includes(r.status);
+      return needsAttention(r);
     case "live":
       return r.status === "live";
     case "empty":
@@ -363,7 +372,12 @@ export function profileIssue(
       text: "Another route above it takes its events",
       tone: "critical",
     };
-  if (r.status === "not-deployed")
+  if (r.catchAllNotLast)
+    return {
+      text: "Catch-all route is not last: move it to last on Pipeline",
+      tone: "warning",
+    };
+  if (r.status === "not-deployed" && r.ruleCount !== 0)
     return { text: "Not deployed: no severities are applied", tone: "warning" };
   if (r.status === "changes-pending")
     return {
@@ -375,8 +389,8 @@ export function profileIssue(
       text: "Route is out of date: update it on Pipeline",
       tone: "warning",
     };
-  if (r.ruleCount === 0) return { text: "No rules yet", tone: "warning" };
-  if (matcherBreadth(r.matcher) === "every")
+  if (r.ruleCount === 0) return { text: "No rules yet", tone: "neutral" };
+  if (matcherBreadth(r.matcher) === "every" && !r.catchAll)
     return {
       text: "Takes every event: other routes stop receiving them",
       tone: "warning",

@@ -18,7 +18,7 @@ import { AllRulesView } from "./rules/AllRulesView";
  */
 export const RulesScreen = () => {
   const [params, setParams] = useSearchParams();
-  const { profiles, setProfileId } = useProfiles();
+  const { setProfileId } = useProfiles();
   const profileId = useProfileId();
   const { allProfiles, setAllProfiles } = useAllProfilesScope();
 
@@ -36,10 +36,7 @@ export const RulesScreen = () => {
   return (
     <Flex flexDirection="column">
       {/* Remounted when the profile changes: Rules holds local edit state. */}
-      <Rules
-        key={profileId}
-        onShowAll={profiles.length > 1 ? () => setAllProfiles(true) : undefined}
-      />
+      <Rules key={profileId} />
     </Flex>
   );
 };

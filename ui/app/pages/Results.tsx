@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 import { useDql } from "@dynatrace-sdk/react-hooks";
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
@@ -111,6 +111,12 @@ export const Results = () => {
   const [scope, setScope] = useState<"profile" | "all">(
     allProfiles ? "all" : "profile",
   );
+  // The scope follows the profile list on the left: picking All profiles there means every
+  // pipeline here, picking a profile means that profile's. The toggle below can still be changed
+  // by hand until the selection on the left changes again.
+  useEffect(() => {
+    setScope(allProfiles ? "all" : "profile");
+  }, [allProfiles]);
   const [colourBy, setColourBy] = useState<"outcome" | "pipeline">("outcome");
 
   const { registry, isLoading: registryLoading } = useRegistry();

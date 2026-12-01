@@ -13,6 +13,9 @@ import { Button } from "@dynatrace/strato-components/buttons";
 
 import { MatcherField } from "../components/MatcherField";
 import { firstRunRegistry, needsSetup } from "../lib/config/firstRun";
+import { SAFE_DEFAULT_MATCHER } from "../lib/config/matcherPresets";
+import { DEFAULT_PROFILE_ID } from "../lib/config/profiles";
+import { matcherProblems } from "../lib/compiler/syntax";
 import { useRegistry, useSaveRegistry } from "../lib/config/useRegistry";
 import { validateRegistry } from "../lib/config/validateRegistry";
 import { isProbeableField } from "../lib/queries/fillRate";
@@ -22,12 +25,26 @@ import type { RoleRegistry } from "../lib/types/registry";
 import { StepRow } from "../components/StepRow";
 import { LabelsExplainer } from "../components/LabelsExplainer";
 
-const STEPS = ["Welcome", "Labels", "Events", "Done"] as const;
+const STEPS = ["Welcome", "Labels", "Your first profile", "Done"] as const;
+
+type TakeMode = "label" | "custom" | "catchall";
+
+const quote = (v: string) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+
+/** `matchesValue(primary_tags.bu, "trading")` -> its field and value, else null. */
+function parseLabelMatcher(
+  matcher: string,
+): { field: string; value: string } | null {
+  const m = /^matchesValue\(\s*([^,\s]+)\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)$/.exec(
+    matcher.trim(),
+  );
+  return m ? { field: m[1], value: m[2].replace(/\\(.)/g, "$1") } : null;
+}
 
 /**
  * First-run setup, and "run setup again" from Help. Three short steps over the settings that must
- * exist before rules can: which tenant field holds each label, which events the default profile
- * takes, and what to do with the rest. Everything is prefilled from what is stored, so re-running
+ * exist before rules can: which tenant field holds each label, which events the first profile
+ * matches, and what to do with the rest. Everything is prefilled from what is stored, so re-running
  * it shows the current values and never resets them. Skipping is always possible: nothing here is
  * required to use the app, and the rest of the app says what is missing instead of failing.
  */
@@ -39,11 +56,18 @@ export const Setup = () => {
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // How the first profile says which events it matches; undefined = derived from what is stored.
+  const [takeMode, setTakeMode] = useState<TakeMode | undefined>(undefined);
+  const [roleDraft, setRoleDraft] = useState<string | undefined>(undefined);
+  const [valueDraft, setValueDraft] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (draft !== null || saved === null) return;
     if (!needsSetup(saved)) {
-      setDraft(saved);
+      setDraft({
+        ...saved,
+        defaultProfileName: saved.defaultProfileName ?? "Default",
+      });
       return;
     }
     // Nothing usable stored yet: suggest the built-in labels.
@@ -53,6 +77,35 @@ export const Setup = () => {
 
   const fill = useFillRates(draft?.roles.map((r) => r.field) ?? []);
   const issues = useMemo(() => (draft ? validateRegistry(draft) : []), [draft]);
+
+  const labelRoles = (draft?.roles ?? []).filter(
+    (x) => x.enabled && x.cardinality === "single" && x.field.trim() !== "",
+  );
+  const parsedMatcher = draft ? parseLabelMatcher(draft.routeMatcher) : null;
+  const parsedRole = parsedMatcher
+    ? labelRoles.find((x) => x.field === parsedMatcher.field)
+    : undefined;
+  const mode: TakeMode =
+    takeMode ??
+    (draft?.catchAllProfileId === DEFAULT_PROFILE_ID
+      ? "catchall"
+      : parsedRole
+        ? "label"
+        : draft?.routeMatcher === SAFE_DEFAULT_MATCHER && labelRoles.length > 0
+          ? "label"
+          : "custom");
+  const roleOf =
+    labelRoles.find((x) => x.role === roleDraft) ?? parsedRole ?? labelRoles[0];
+  const value = valueDraft ?? parsedMatcher?.value ?? "";
+  const labelMatcher = (field: string, v: string) =>
+    `matchesValue(${field}, "${quote(v.trim())}")`;
+  const matcherNow = draft?.routeMatcher.trim() ?? "";
+  const firstProfileOk =
+    (draft?.defaultProfileName ?? "").trim() !== "" &&
+    (mode === "catchall" ||
+      (mode === "label"
+        ? value.trim() !== ""
+        : matcherNow !== "" && matcherProblems(matcherNow).length === 0));
 
   if (isLoading || draft === null) {
     return (
@@ -213,14 +266,109 @@ export const Setup = () => {
       >
         <Flex flexDirection="column" gap={20}>
           <Paragraph>
-            This is for your default set of rules. If a team needs its own
-            severities later, add it on the Teams screen (the Profiles tab);
-            everyone else keeps using this one.
+            A profile is a pipeline and a route with its own rules. Start with
+            one; add more later for a team that needs its own severities.
+            Nothing reaches an event until you publish it and turn its route on.
           </Paragraph>
-          <MatcherField
-            value={draft.routeMatcher}
-            onChange={(routeMatcher) => update({ routeMatcher })}
-          />
+          <Flex flexDirection="column" gap={2} style={{ maxWidth: 420 }}>
+            <Paragraph>Name</Paragraph>
+            <TextInput
+              value={draft.defaultProfileName ?? ""}
+              placeholder="For example Payments"
+              onChange={(value) => update({ defaultProfileName: value })}
+            />
+          </Flex>
+          <Flex flexDirection="column" gap={2} style={{ maxWidth: 420 }}>
+            <Paragraph>Which events does it match?</Paragraph>
+            <Select
+              value={mode}
+              onChange={(v) => {
+                if (!v) return;
+                setTakeMode(v);
+                if (v === "catchall") {
+                  update({ catchAllProfileId: DEFAULT_PROFILE_ID });
+                } else {
+                  // Leaving the catch-all must not leave "every event" behind: the matcher goes back
+                  // to the safe opt-in one until a real matcher is chosen.
+                  update({
+                    catchAllProfileId: undefined,
+                    routeMatcher:
+                      v === "label" && roleOf && value.trim()
+                        ? labelMatcher(roleOf.field, value)
+                        : SAFE_DEFAULT_MATCHER,
+                  });
+                }
+              }}
+            >
+              <Select.Content>
+                {labelRoles.length > 0 && (
+                  <Select.Option value="label">
+                    Events with a certain label value
+                  </Select.Option>
+                )}
+                <Select.Option value="custom">
+                  A custom matcher (advanced)
+                </Select.Option>
+                <Select.Option value="catchall">
+                  Catch-all: every event no other profile takes
+                </Select.Option>
+              </Select.Content>
+            </Select>
+          </Flex>
+          {mode === "label" && (
+            <Flex gap={12} flexWrap="wrap" alignItems="flex-end">
+              <Flex flexDirection="column" gap={2} style={{ minWidth: 200 }}>
+                <Paragraph>Label</Paragraph>
+                <Select
+                  value={roleOf?.role}
+                  onChange={(v) => {
+                    if (!v) return;
+                    setRoleDraft(v);
+                    const role = labelRoles.find((x) => x.role === v);
+                    if (role && value.trim())
+                      update({ routeMatcher: labelMatcher(role.field, value) });
+                  }}
+                >
+                  <Select.Content>
+                    {labelRoles.map((x) => (
+                      <Select.Option key={x.role} value={x.role}>
+                        {x.label}
+                      </Select.Option>
+                    ))}
+                  </Select.Content>
+                </Select>
+              </Flex>
+              <Flex flexDirection="column" gap={2} style={{ minWidth: 220 }}>
+                <Paragraph>Value</Paragraph>
+                <TextInput
+                  value={value}
+                  placeholder="For example trading"
+                  onChange={(v) => {
+                    setValueDraft(v);
+                    update({
+                      routeMatcher:
+                        roleOf && v.trim()
+                          ? labelMatcher(roleOf.field, v)
+                          : SAFE_DEFAULT_MATCHER,
+                    });
+                  }}
+                />
+              </Flex>
+            </Flex>
+          )}
+          {mode === "custom" && (
+            <MatcherField
+              value={draft.routeMatcher}
+              onChange={(routeMatcher) => update({ routeMatcher })}
+            />
+          )}
+          {mode === "catchall" && (
+            <Text>
+              A catch-all takes whatever other profiles do not, so it is always
+              placed after them and a specific profile always wins. There can be
+              only one.
+            </Text>
+          )}
           <Flex flexDirection="column" gap={2} style={{ maxWidth: 420 }}>
             <Paragraph>Events with no rule</Paragraph>
             <Select
@@ -265,7 +413,7 @@ export const Setup = () => {
             <Button
               variant="accent"
               color="primary"
-              disabled={saving}
+              disabled={saving || !firstProfileOk}
               onClick={() => void saveAndNext()}
             >
               {saving ? "Saving..." : "Save and finish"}
@@ -285,8 +433,8 @@ export const Setup = () => {
           <Paragraph>
             Next, add a rule for the events you care about most. Nothing reaches
             an event until you publish and enable the route. You can change any
-            of this later in Settings or on the Teams screen, and run this setup
-            again from Help.
+            of this later on the Profiles screen (the profile's Edit dialog) and
+            in Settings (the labels), and run this setup again from Help.
           </Paragraph>
           <Flex>
             <Button

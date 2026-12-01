@@ -19,6 +19,7 @@ import {
 import type { LiveRouting } from "../../lib/deploy/pipelineApi";
 import {
   describeRouteStateFor,
+  isLastAppRoute,
   planRoute,
   RouteAction,
   RouteStateName,
@@ -33,6 +34,8 @@ interface Props {
   pipelineUpToDate: boolean;
   /** Route description for this profile; makes the route recognisable as app-managed. */
   routeDescription?: string;
+  /** True for the catch-all profile: its route is always placed after the app's other routes. */
+  catchAll?: boolean;
   /** Reports the route state upward so the page can show it in the process overview. */
   onState?: (state: RouteStateName | null) => void;
 }
@@ -60,6 +63,7 @@ export const RouteSection = ({
   matcher,
   pipelineUpToDate,
   routeDescription,
+  catchAll = false,
   onState,
 }: Props) => {
   const [routing, setRouting] = useState<LiveRouting | null>(null);
@@ -107,10 +111,19 @@ export const RouteSection = ({
             matcher,
             pending,
             routeDescription,
+            catchAll ? "after-app-routes" : "first",
           )
         : null,
-    [routing, pending, pipelineObjectId, matcher, routeDescription],
+    [routing, pending, pipelineObjectId, matcher, routeDescription, catchAll],
   );
+  // The catch-all must be the last of the app's routes, or it would take events that belong to a
+  // specific profile. Offered as a fix, never moved silently.
+  const misplaced =
+    catchAll &&
+    routing !== null &&
+    stateName !== null &&
+    stateName !== "absent" &&
+    !isLastAppRoute(routing.value.routingEntries, pipelineObjectId);
 
   const apply = async () => {
     if (!routing || !plan) return;
@@ -162,6 +175,29 @@ export const RouteSection = ({
         </Flex>
       )}
       {state && <Paragraph>{STATE_TEXT[state.state]}</Paragraph>}
+      {catchAll && (
+        <Paragraph>
+          This profile is the catch-all: its route is placed after the other
+          Severity Assistant routes, so a specific profile always wins and this
+          one only gets the events nobody else took.
+        </Paragraph>
+      )}
+      {misplaced && !pending && (
+        <Flex alignItems="center" gap={8} flexWrap="wrap">
+          <CriticalIcon />
+          <Paragraph>
+            Another Severity Assistant route sits below the catch-all, so it
+            never receives its events.
+          </Paragraph>
+          <Button
+            variant="default"
+            disabled={writing}
+            onClick={() => setPending("enable")}
+          >
+            Move to last...
+          </Button>
+        </Flex>
+      )}
       {state?.state === "outdated" && (
         <Paragraph>
           The route takes <Code>{state.liveMatcher?.trim()}</Code>; this profile

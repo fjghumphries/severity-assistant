@@ -119,14 +119,24 @@ const FAQ: Faq[] = [
     a: "On Rules choose + Add rule (or Add exception from a row's menu). A numbered flow asks what to match (an event name or an anomaly detector, and for an exception the label values), then the severity: fixed, or read from a number in the event description, which adds two steps to find the number (with a test on a real description) and to set the values. Each level you fill in gets a coloured chip in the Severity column. The name is optional and defaults to the target.",
   },
   {
+    topic: "Maintenance and removal",
+    q: "How do I remove a profile?",
+    a: "On the Profiles tab, choose Remove on its row. It takes effect at once: its rules are deleted, and so are its pipeline and route in the tenant, so nothing is left behind. Because that cannot be undone you type the profile's name to confirm, and you can download a backup first: a file with its rules and settings (import it again under Settings > Export and import) and, if it was deployed, a backup of its pipeline. Severities already written to events stay, since they cannot be unwritten. The only remaining profile cannot be removed: create another first.",
+  },
+  {
     topic: "Concepts",
     q: "What do the severity levels mean?",
     a: "They follow Dynatrace's standardized event severity: 1 Critical (complete outage, direct customer impact), 2 Major (significant degradation), 3 Minor (slowdown that affects the experience), 4 Warning (noticeable issue, no significant customer impact), 5 Informational. A problem takes the most severe level of its events and shows only Critical, Major and Minor; Warning and Informational events can join a problem but do not raise one on their own. A problem's severity only ever increases.",
   },
   {
     topic: "Concepts",
+    q: "What is the catch-all profile?",
+    a: 'One profile can be marked the catch-all: it takes every event that no other profile takes. Tick it on the profile\'s Edit dialog, or choose it when you create one. There is only ever one: marking another moves the flag. Its route is always placed after the other Severity Assistant routes, so a specific profile always wins and the catch-all only gets what is left. If another app route ever ends up below it, the Pipeline screen says so and offers Move to last. Use it for "everything else gets at least this" rules, such as a default severity for events nobody wrote a profile for. It still does not touch routes the app does not own.',
+  },
+  {
+    topic: "Concepts",
     q: "What is a profile for?",
-    a: "An independent pipeline, route and rule set. Every install starts with one, called Default, which is where setup puts your labels and first rules. Add another when a single team wants its own severities while everyone else keeps the current behaviour: give it a narrow matcher for that team's events and only those go through it. Labels are shared across profiles; everything else is per profile.",
+    a: "An independent pipeline, route and rule set. A new install starts with one, called Default, which is where setup puts your labels and first rules. It is an ordinary profile: you can rename it, make it the catch-all, or remove it once you have another. Add another when a single team wants its own severities while everyone else keeps the current behaviour: give it a narrow matcher for that team's events and only those go through it. Labels are shared across profiles; everything else is per profile.",
   },
   {
     topic: "Concepts",
@@ -233,7 +243,7 @@ const FAQ: Faq[] = [
   {
     topic: "Working with many profiles",
     q: "How do I find my way around when there are many profiles?",
-    a: "The Profiles tab has a filter bar (search, status, who takes events, has rules) and pages of 10, with the main issue of each profile in its own column. The profile list on the left of Rules, Pipeline and Validate has a search box, and the selector in the top strip shows your recent profiles first. Choose All profiles to see every profile at once: on Rules it is a read-only table of every rule you can filter by profile, kind, target, severity, label value or on/off, with Edit in <profile> on each row; on Validate it covers all pipelines. Pipeline always works on one profile, so it asks you to choose.",
+    a: "The Profiles tab has a filter bar (search, status, what they match, has rules) and pages of 10, with the main issue of each profile in its own column. The profile list on the left of Rules, Pipeline and Validate has a search box, and the selector in the top strip shows your recent profiles first. Choose All profiles to see every profile at once: on Rules it is a read-only table of every rule you can filter by profile, kind, target, severity, label value or on/off, with Edit in <profile> on each row; on Validate it covers all pipelines. Pipeline always works on one profile, so it asks you to choose.",
   },
   {
     topic: "Checking the result",

@@ -2,7 +2,7 @@
  * Profiles: several independent app-managed pipelines + routes, each with its own rules, matcher,
  * fallback and security context, sharing the role definitions. Pure -- no SDK or React imports.
  *
- * The "default" profile is the registry's own top-level fields and the original rules key, so a
+ * The first profile (internal id "default") is stored as the registry's own top-level fields and the original rules key, so a
  * tenant set up before profiles existed needs no migration and behaves exactly as before.
  */
 
@@ -26,27 +26,58 @@ export function rulesKeyFor(profileId: string): string {
 export interface ProfileSummary {
   id: string;
   name: string;
+  /** The profile stored as the registry's own fields (not special to users: it can be renamed,
+   * made the catch-all, or removed like any other). */
   isDefault: boolean;
+  /** True for the one profile that takes every event no other profile takes. */
+  catchAll: boolean;
 }
 
 export function listProfiles(
   registry: RoleRegistry | null | undefined,
 ): ProfileSummary[] {
   const extra = registry?.profiles ?? [];
+  const catchAllId = registry?.catchAllProfileId;
+  const first: ProfileSummary[] = registry?.defaultProfileRemoved
+    ? []
+    : [
+        {
+          id: DEFAULT_PROFILE_ID,
+          name: registry?.defaultProfileName?.trim() || DEFAULT_PROFILE_NAME,
+          isDefault: true,
+          catchAll: catchAllId === DEFAULT_PROFILE_ID,
+        },
+      ];
   return [
-    { id: DEFAULT_PROFILE_ID, name: DEFAULT_PROFILE_NAME, isDefault: true },
-    ...extra.map((p) => ({ id: p.id, name: p.name, isDefault: false })),
+    ...first,
+    ...extra.map((p) => ({
+      id: p.id,
+      name: p.name,
+      isDefault: false,
+      catchAll: catchAllId === p.id,
+    })),
   ];
 }
 
-/** The id to use: the requested one when it exists, else the default profile. */
+/** The id of the catch-all profile, or null. A stale id (the profile is gone) counts as none. */
+export function catchAllId(
+  registry: RoleRegistry | null | undefined,
+): string | null {
+  const id = registry?.catchAllProfileId;
+  return id !== undefined && listProfiles(registry).some((p) => p.id === id)
+    ? id
+    : null;
+}
+
+/** The id to use: the requested one when it exists, else the first profile (the default one when
+ * it still exists). */
 export function resolveProfileId(
   registry: RoleRegistry | null | undefined,
   requested: string | null,
 ): string {
-  return listProfiles(registry).some((p) => p.id === requested)
-    ? (requested as string)
-    : DEFAULT_PROFILE_ID;
+  const all = listProfiles(registry);
+  if (all.some((p) => p.id === requested)) return requested as string;
+  return all[0]?.id ?? DEFAULT_PROFILE_ID;
 }
 
 /**
@@ -59,11 +90,14 @@ export function effectiveRegistry(
   profileId: string,
 ): RoleRegistry {
   const p = registry.profiles?.find((x) => x.id === profileId);
-  if (!p) return registry;
+  // The catch-all always matches every event, whatever matcher was typed: it is placed after the
+  // other routes, so "every event" means "every event nobody else took".
+  const catchAll = catchAllId(registry) === profileId;
+  if (!p) return catchAll ? { ...registry, routeMatcher: "true" } : registry;
   return {
     ...registry,
     pipelineCustomId: p.pipelineCustomId,
-    routeMatcher: p.routeMatcher,
+    routeMatcher: catchAll ? "true" : p.routeMatcher,
     defaultSeverity: p.defaultSeverity,
     securityContext: p.securityContext,
     pipelineDisplayName: `${MANAGED_PREFIX}: ${p.name} (generated -- do not edit)`,

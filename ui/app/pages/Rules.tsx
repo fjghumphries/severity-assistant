@@ -34,7 +34,7 @@ import { useDetectorNameLookup } from "./rules/shared";
  * Step 2 of the flow: the summary tiles show what is configured and how much of the recent event
  * traffic the rules touch, and the banner points at Step 3 (Pipeline) where they take effect.
  */
-export const Rules = ({ onShowAll }: { onShowAll?: () => void }) => {
+export const Rules = () => {
   const {
     rules,
     isLoading: rulesLoading,
@@ -131,9 +131,6 @@ export const Rules = ({ onShowAll }: { onShowAll?: () => void }) => {
   return (
     <Flex flexDirection="column" padding={24} gap={16}>
       <PageHeader
-        back={
-          onShowAll ? { label: "All profiles", onClick: onShowAll } : undefined
-        }
         title="Rules"
         subtitle="Decide the severity each event gets: a rule per event, then exceptions where labels differ."
         chips={[
