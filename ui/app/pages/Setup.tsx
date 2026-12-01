@@ -120,7 +120,11 @@ export const Setup = () => {
               publish and turn the route on.
             </Paragraph>
             <Flex gap={8}>
-              <Button variant="accent" onClick={() => setStep(1)}>
+              <Button
+                variant="accent"
+                color="primary"
+                onClick={() => setStep(1)}
+              >
                 Start
               </Button>
               <Button variant="emphasized" onClick={() => navigate("/help")}>
@@ -184,6 +188,7 @@ export const Setup = () => {
               </Button>
               <Button
                 variant="accent"
+                color="primary"
                 disabled={saving}
                 onClick={() => void saveAndNext()}
               >
@@ -275,6 +280,7 @@ export const Setup = () => {
               </Button>
               <Button
                 variant="accent"
+                color="primary"
                 disabled={saving}
                 onClick={() => void saveAndNext()}
               >
@@ -296,7 +302,11 @@ export const Setup = () => {
               run this setup again from Help.
             </Paragraph>
             <Flex>
-              <Button variant="accent" onClick={() => navigate("/rules")}>
+              <Button
+                variant="accent"
+                color="primary"
+                onClick={() => navigate("/rules")}
+              >
                 Go to Rules
               </Button>
             </Flex>

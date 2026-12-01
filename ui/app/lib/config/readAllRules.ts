@@ -5,10 +5,21 @@ import type { ProfileRules } from "./labelImpact";
 import { listProfiles, rulesKeyFor } from "./profiles";
 import { normalizeRuleRecord } from "./rulesSerialization";
 
-/** Reads every profile's stored rules (a missing key counts as no rules). */
-export async function readAllRules(
+/** A profile's rules, plus whether they could not be read: a failed read is not "no rules". */
+export interface ProfileRulesRead extends ProfileRules {
+  failed: boolean;
+}
+
+/** True for the "no such key" answer: the profile has simply never saved a rule. */
+function isMissingKey(e: unknown): boolean {
+  return /unknown key|not found/i.test((e as Error)?.message ?? "");
+}
+
+/** Reads every profile's stored rules. A missing key counts as no rules; any other failure is
+ * reported per profile so a screen can say so instead of showing an empty list. */
+export async function readAllRulesChecked(
   registry: RoleRegistry,
-): Promise<ProfileRules[]> {
+): Promise<ProfileRulesRead[]> {
   return Promise.all(
     listProfiles(registry).map(async (p) => {
       try {
@@ -21,10 +32,27 @@ export async function readAllRules(
           profileId: p.id,
           profileName: p.name,
           rules: parsed.map(normalizeRuleRecord),
+          failed: false,
         };
-      } catch {
-        return { profileId: p.id, profileName: p.name, rules: [] };
+      } catch (e) {
+        return {
+          profileId: p.id,
+          profileName: p.name,
+          rules: [],
+          failed: !isMissingKey(e),
+        };
       }
     }),
   );
+}
+
+/** Reads every profile's stored rules (a missing key counts as no rules). */
+export async function readAllRules(
+  registry: RoleRegistry,
+): Promise<ProfileRules[]> {
+  return (await readAllRulesChecked(registry)).map((p) => ({
+    profileId: p.profileId,
+    profileName: p.profileName,
+    rules: p.rules,
+  }));
 }

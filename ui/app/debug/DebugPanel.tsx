@@ -162,6 +162,7 @@ export const DebugPanel = () => {
         <Flex gap={8} flexWrap="wrap">
           <Button
             variant="accent"
+            color="primary"
             disabled={busy || !registry}
             onClick={() => void seed()}
           >

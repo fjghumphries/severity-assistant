@@ -15,6 +15,26 @@ export function notifyStateChanged(key: string): void {
   }
 }
 
+/** Like `useRefetchOnStateChange`, for every key that starts with `prefix` (all profiles' rules). */
+export function useRefetchOnStatePrefix(
+  prefix: string,
+  refetch: () => unknown,
+): void {
+  const latest = useRef(refetch);
+  useEffect(() => {
+    latest.current = refetch;
+  });
+  useEffect(() => {
+    const onChange = (e: Event) => {
+      const key = (e as CustomEvent<string>).detail;
+      if (typeof key === "string" && key.startsWith(prefix))
+        void latest.current();
+    };
+    window.addEventListener(EVENT, onChange);
+    return () => window.removeEventListener(EVENT, onChange);
+  }, [prefix]);
+}
+
 export function useRefetchOnStateChange(
   key: string,
   refetch: () => unknown,

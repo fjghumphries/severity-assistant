@@ -18,6 +18,7 @@ import {
 } from "../../lib/deploy/describe";
 import type { DeployPlan } from "../../lib/deploy/plan";
 import type { RoleRegistry } from "../../lib/types/registry";
+import { Notice } from "../../components/Notice";
 
 const Row = ({
   label,
@@ -95,18 +96,15 @@ export const DeployPanel = (p: Props) => {
       <Flex flexDirection="column" gap={12}>
         <Heading level={3}>Publish changes</Heading>
         {stampsEverything && (
-          <Flex alignItems="center" gap={8}>
-            <CriticalIcon />
-            <Paragraph>
-              <Strong>
-                This profile has no rules, so every event it takes would be set
-                to severity {p.registry.defaultSeverity.value}.
-              </Strong>{" "}
-              That is the &quot;when no rule matches&quot; setting doing the
-              work, not a rule. Set it to &quot;Leave severity untouched&quot;
-              in Settings if you want a rule-less pipeline to change nothing.
-            </Paragraph>
-          </Flex>
+          <Notice tone="critical">
+            <Strong>
+              This profile has no rules, so every event it takes would be set to
+              severity {p.registry.defaultSeverity.value}.
+            </Strong>{" "}
+            That is the &quot;when no rule matches&quot; setting doing the work,
+            not a rule. Set it to &quot;Leave severity untouched&quot; in
+            Settings if you want a rule-less pipeline to change nothing.
+          </Notice>
         )}
 
         {plan.noChange ? (
@@ -164,6 +162,7 @@ export const DeployPanel = (p: Props) => {
           {!p.confirming ? (
             <Button
               variant="accent"
+              color="primary"
               disabled={plan.noChange || p.deploying}
               onClick={p.onStart}
             >
@@ -173,6 +172,7 @@ export const DeployPanel = (p: Props) => {
             <>
               <Button
                 variant="accent"
+                color="primary"
                 disabled={p.deploying}
                 onClick={p.onConfirm}
               >

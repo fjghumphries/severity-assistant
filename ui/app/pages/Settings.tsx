@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
 import {
+  Code,
   Heading,
   Paragraph,
+  Strong,
   Text,
 } from "@dynatrace/strato-components/typography";
 import { TextInput, Switch, Select } from "@dynatrace/strato-components/forms";
@@ -183,13 +185,14 @@ export const Settings = () => {
         <Surface padding={16}>
           <Flex flexDirection="column" gap={4}>
             <Paragraph>
-              <strong>Not saved yet.</strong> The labels below are suggestions,
+              <Strong>Not saved yet.</Strong> The labels below are suggestions,
               not stored settings. Until you click Save, rules cannot use them:
               the rule editor will show no labels to choose from.
             </Paragraph>
             <Flex alignItems="center" gap={8}>
               <Button
                 variant="accent"
+                color="primary"
                 disabled={saveState === "saving" || issues.length > 0}
                 onClick={handleSave}
               >
@@ -206,10 +209,10 @@ export const Settings = () => {
         <Surface padding={16}>
           <Flex flexDirection="column" gap={4}>
             <Paragraph>
-              <strong>
+              <Strong>
                 This change would make {impact.length}{" "}
                 {impact.length === 1 ? "rule" : "rules"} invalid.
-              </strong>{" "}
+              </Strong>{" "}
               Invalid rules block publishing until you edit or delete them.
               Nothing already published changes.
             </Paragraph>
@@ -235,7 +238,7 @@ export const Settings = () => {
               field or tag holds the value of each label; fill rate is computed
               from the last 2 hours of events, so you can tell which fields are
               actually populated. For example, mapping {l0} to{" "}
-              <code>{firstField}</code> lets a rule say &quot;{l0} =
+              <Code>{firstField}</Code> lets a rule say &quot;{l0} =
               &lt;value&gt;&quot; to match events carrying that value.
             </>
           }
@@ -484,7 +487,7 @@ export const Settings = () => {
         <Surface padding={20}>
           <Flex flexDirection="column" gap={4}>
             <Paragraph>
-              <strong>Cannot save:</strong>
+              <Strong>Cannot save:</Strong>
             </Paragraph>
             {issues.map((issue, i) => (
               <Paragraph key={i}>

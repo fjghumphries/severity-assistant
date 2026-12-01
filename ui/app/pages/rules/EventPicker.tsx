@@ -104,7 +104,11 @@ export const EventPickerModal = ({
         header: "",
         accessor: (row: Row) => row.eventName,
         cell: ({ rowData }: { rowData: Row }) => (
-          <Button variant="accent" onClick={() => onPick(rowData.eventName)}>
+          <Button
+            variant="accent"
+            color="primary"
+            onClick={() => onPick(rowData.eventName)}
+          >
             Use
           </Button>
         ),
@@ -193,7 +197,11 @@ export const EventNameField = ({
             placeholder={placeholder}
           />
         </Flex>
-        <Button variant="accent" onClick={() => setBrowsing(true)}>
+        <Button
+          variant="accent"
+          color="primary"
+          onClick={() => setBrowsing(true)}
+        >
           Browse events ({eventCatalogue.length})
         </Button>
       </Flex>

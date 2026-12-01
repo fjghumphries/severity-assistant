@@ -72,7 +72,8 @@ you can skip and run again from Help. Then four steps:
 
 1. **Profiles.** Each profile is an independent pipeline and route, with its own rules and its own
    matcher for the events it takes. Every install starts with one, **Default**; add another when a team
-   wants its own severities while everyone else is left alone.
+   wants its own severities while everyone else is left alone. With many profiles, filter and page the
+   list, search from the profile list, and choose **All profiles** to see every rule in one table.
 2. **Rules.** For each event name or anomaly detector, set a **rule** (its severity, fixed or by value),
    then add ordered **exceptions** based on labels. The last matching exception wins; the rule applies
    when none matches. A rule can read a number from `event.description` and give a severity at each
@@ -82,7 +83,8 @@ you can skip and run again from Help. Then four steps:
    diff against what is live, publishes it, and manages the route. A profile can be set to **Observe**
    for its first go-live: it records `sa.proposed_severity` and leaves `event.severity` alone.
 4. **Results.** The Results screen shows which severities events actually received, or would receive in
-   observe mode.
+   observe mode, and a diagram of how severities change: from what events arrived with, through what
+   decided, to what they ended up with.
 
 Rules and the label mapping live in the app's own state, not in a Grail lookup table. The pipeline is a
 *compiled artifact*, regenerated from them. Each processor carries a plain-language description in

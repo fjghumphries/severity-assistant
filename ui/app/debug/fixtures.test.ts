@@ -17,7 +17,9 @@ describe("debug fixtures", () => {
   });
 
   it("exception order is dense from 0", () => {
-    const orders = testRules().filter((r) => r.order !== null).map((r) => r.order);
+    const orders = testRules()
+      .filter((r) => r.order !== null)
+      .map((r) => r.order);
     expect(orders).toEqual(orders.map((_, i) => i));
   });
 

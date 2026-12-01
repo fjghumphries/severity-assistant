@@ -9,7 +9,6 @@ import {
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
 import { Modal } from "@dynatrace/strato-components/overlays";
-import { CriticalIcon } from "@dynatrace/strato-icons";
 
 import {
   fetchPatternSuggestions,
@@ -20,6 +19,7 @@ import {
   type DiscoveryWindow,
 } from "../../lib/types/discovery";
 import { Select } from "@dynatrace/strato-components/forms";
+import { Notice } from "../../components/Notice";
 
 type State =
   | { status: "idle" }
@@ -122,14 +122,11 @@ export const PatternSuggestions = ({ eventName, onPick }: Props) => {
           )}
 
           {state.status === "error" && (
-            <Flex alignItems="center" gap={8}>
-              <CriticalIcon />
-              <Paragraph>
-                {state.message}
-                {/\b(scope|permission|forbidden)\b/i.test(state.message) &&
-                  " -- this needs the davis:analyzers:execute permission, so restart the dev server to grant it."}
-              </Paragraph>
-            </Flex>
+            <Notice tone="critical">
+              {state.message}
+              {/\b(scope|permission|forbidden)\b/i.test(state.message) &&
+                " -- this needs the davis:analyzers:execute permission, so restart the dev server to grant it."}
+            </Notice>
           )}
 
           {state.status === "ready" &&
@@ -181,6 +178,7 @@ export const PatternSuggestions = ({ eventName, onPick }: Props) => {
                         </Text>
                         <Button
                           variant="accent"
+                          color="primary"
                           onClick={() => {
                             onPick(sug.pattern, sug.sample);
                             setOpen(false);

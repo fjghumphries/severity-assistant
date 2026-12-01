@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
+  Code,
   ExternalLink,
   Paragraph,
   Strong,
@@ -550,7 +551,7 @@ export function ThresholdEditor(props: {
           <MessageContainer.Description>
             <Paragraph>
               Put the value in the description with the{" "}
-              <code>{"{severity}"}</code> placeholder and keep computed fields
+              <Code>{"{severity}"}</Code> placeholder and keep computed fields
               out of the query, or every change of the value opens a new
               problem.{" "}
               <ExternalLink href={helpHref}>
@@ -570,7 +571,7 @@ export function ThresholdEditor(props: {
       <Paragraph>
         The severity comes from a{" "}
         <Strong>number inside the event&apos;s description</Strong> (the{" "}
-        <code>event.description</code> field), for example the 12 in &quot;error
+        <Code>event.description</Code> field), for example the 12 in &quot;error
         rate increased to 12%&quot;. Say where that number is, then set which
         values mean which severity.
       </Paragraph>
@@ -622,16 +623,16 @@ export function ThresholdEditor(props: {
         {patternPresetId === CUSTOM_PATTERN_ID ? (
           <Hint>
             Write the text that comes just before the number, then capture the
-            number as <code>INT:sa_v</code>. The name must be exactly sa_v. The
+            number as <Code>INT:sa_v</Code>. The name must be exactly sa_v. The
             text before it is matched literally against event.description, so it
             must appear there word for word. Example: for &quot;error rate
             increased to 12%&quot; use{" "}
-            <code>DATA &apos;increased to &apos;INT:sa_v</code>.
+            <Code>DATA &apos;increased to &apos;INT:sa_v</Code>.
           </Hint>
         ) : (
           <Hint>
             This is the pattern the app will compile:{" "}
-            <code>parse event.description, &quot;{parsePattern}&quot;</code>. It
+            <Code>parse event.description, &quot;{parsePattern}&quot;</Code>. It
             reads the number from the event description. Pick &quot;Custom&quot;
             to edit it -- the field keeps this text, so you can use it as a
             starting point.

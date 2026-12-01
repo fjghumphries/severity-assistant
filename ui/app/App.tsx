@@ -8,8 +8,9 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { Header } from "./components/Header";
-import { SideNav } from "./components/SideNav";
+import { ProfileList } from "./components/ProfileList";
 import { TopBar } from "./components/TopBar";
+import { ChooseProfile } from "./components/ChooseProfile";
 import { DeployBanner } from "./components/DeployBanner";
 import { SetupBanner } from "./components/SetupBanner";
 import { Setup } from "./pages/Setup";
@@ -17,20 +18,29 @@ import { FlowStatusProvider } from "./lib/config/FlowStatus";
 import { needsSetup } from "./lib/config/firstRun";
 import {
   ProfileProvider,
+  useAllProfilesScope,
   useProfileId,
   useProfiles,
   useSharedRegistry,
 } from "./lib/config/ProfileContext";
 import { GettingStarted } from "./pages/GettingStarted";
 import { Profiles } from "./pages/Profiles";
-import { Rules } from "./pages/Rules";
+import { RulesScreen } from "./pages/RulesScreen";
 import { Results } from "./pages/Results";
 import { Pipeline } from "./pages/Pipeline";
 import { Settings } from "./pages/Settings";
 
-/** Rules and Pipeline hold local edit state, so they are remounted when the profile changes. */
-const RulesForProfile = () => <Rules key={useProfileId()} />;
-const PipelineForProfile = () => <Pipeline key={useProfileId()} />;
+/** Pipeline holds local edit state, so it is remounted when the profile changes (Rules does the same
+ * inside `RulesScreen`). */
+const PipelineForProfile = () => {
+  const profileId = useProfileId();
+  const { allProfiles } = useAllProfilesScope();
+  return allProfiles ? (
+    <ChooseProfile title="Pipeline" />
+  ) : (
+    <Pipeline key={profileId} />
+  );
+};
 
 const LANDED_KEY = "severity-assistant.landed";
 
@@ -75,53 +85,68 @@ const ProfileGate = () => {
   return null;
 };
 
-export const App = () => {
+/** Screens that are about one profile (or all of them): they get the profile list on the left. */
+const PROFILE_SCOPED = ["/rules", "/pipeline", "/results"];
+
+const Shell = () => {
+  const { pathname } = useLocation();
+  const scoped = PROFILE_SCOPED.some((p) => pathname.startsWith(p));
   return (
-    <ProfileProvider>
-      <FlowStatusProvider>
-        <PageLayout>
-          <PageLayout.Header>
-            <Header />
-          </PageLayout.Header>
-          {/* The one place the app's structure is shown. Collapses on narrow windows. */}
-          <PageLayout.Sidebar defaultWidth={240} minWidth={200} maxWidth={320}>
-            <SideNav />
-          </PageLayout.Sidebar>
-          <PageLayout.Content>
-            {/* Tables, tiles and charts want the width; only running text needs a readable measure,
-                and that is capped where the text is (PageHeader), not here. The cap below only
-                matters on ultra-wide monitors. */}
-            <div style={{ maxWidth: 1760, margin: "0 auto", width: "100%" }}>
-              <ProfileGate />
-              <TopBar />
-              <SetupBanner />
-              <DeployBanner />
-              <Routes>
-                <Route path="/" element={<Landing />} />
-                <Route path="/profiles" element={<Profiles />} />
-                <Route path="/rules" element={<RulesForProfile />} />
-                <Route path="/results" element={<Results />} />
-                <Route
-                  path="/events"
-                  element={<Navigate to="/results" replace />}
-                />
-                <Route
-                  path="/history"
-                  element={<Navigate to="/results" replace />}
-                />
-                <Route path="/pipeline" element={<PipelineForProfile />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="/setup" element={<Setup />} />
-                <Route path="/help" element={<GettingStarted />} />
-                <Route
-                  path="/getting-started"
-                  element={<Navigate to="/help" replace />}
-                />
-              </Routes>
-            </div>
-          </PageLayout.Content>
-        </PageLayout>
-      </FlowStatusProvider>
-    </ProfileProvider>
+    <PageLayout>
+      <PageLayout.Header>
+        <Header />
+      </PageLayout.Header>
+      {scoped && (
+        // Collapses on narrow windows.
+        <PageLayout.Sidebar defaultWidth={260} minWidth={200} maxWidth={360}>
+          <ProfileList />
+        </PageLayout.Sidebar>
+      )}
+      <PageLayout.Content>
+        {/* Tables, tiles and charts want the width; only running text needs a readable measure,
+            and that is capped where the text is (PageHeader), not here. The cap below only
+            matters on ultra-wide monitors. */}
+        <div style={{ maxWidth: 1760, margin: "0 auto", width: "100%" }}>
+          <ProfileGate />
+          {scoped && <TopBar />}
+          <SetupBanner />
+          <DeployBanner />
+          <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/profiles" element={<Profiles />} />
+            <Route path="/rules" element={<RulesScreen />} />
+            <Route
+              path="/all-rules"
+              element={<Navigate to="/rules?scope=all" replace />}
+            />
+            <Route path="/results" element={<Results />} />
+            <Route
+              path="/events"
+              element={<Navigate to="/results" replace />}
+            />
+            <Route
+              path="/history"
+              element={<Navigate to="/results" replace />}
+            />
+            <Route path="/pipeline" element={<PipelineForProfile />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/setup" element={<Setup />} />
+            <Route path="/help" element={<GettingStarted />} />
+            <Route
+              path="/getting-started"
+              element={<Navigate to="/help" replace />}
+            />
+          </Routes>
+        </div>
+      </PageLayout.Content>
+    </PageLayout>
   );
 };
+
+export const App = () => (
+  <ProfileProvider>
+    <FlowStatusProvider>
+      <Shell />
+    </FlowStatusProvider>
+  </ProfileProvider>
+);

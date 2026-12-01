@@ -1,12 +1,12 @@
 import React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import { Flex, Surface } from "@dynatrace/strato-components/layouts";
-import { Paragraph, Strong } from "@dynatrace/strato-components/typography";
+import { Flex } from "@dynatrace/strato-components/layouts";
 import { Button } from "@dynatrace/strato-components/buttons";
 
 import { needsSetup } from "../lib/config/firstRun";
 import { useSharedRegistry } from "../lib/config/ProfileContext";
+import { Notice } from "./Notice";
 
 /** Shown on every screen while no label is usable, so skipping setup is safe: it says what is
  * missing and how to finish, and goes away by itself once labels are saved. Derived from stored
@@ -17,21 +17,23 @@ export const SetupBanner = () => {
   const { registry } = useSharedRegistry();
   if (pathname.startsWith("/setup") || !needsSetup(registry)) return null;
   return (
-    <Surface padding={16} style={{ margin: "16px 32px 0" }}>
-      <Flex
-        alignItems="center"
-        justifyContent="space-between"
-        gap={12}
-        flexWrap="wrap"
+    <Flex paddingX={32} paddingTop={16}>
+      <Notice
+        tone="primary"
+        title="Setup is not finished"
+        action={
+          <Button
+            variant="emphasized"
+            color="primary"
+            onClick={() => navigate("/setup")}
+          >
+            Finish setup
+          </Button>
+        }
       >
-        <Paragraph>
-          <Strong>Setup is not finished.</Strong> Rules cannot match on labels
-          until you say which fields hold them. It takes a minute.
-        </Paragraph>
-        <Button variant="accent" onClick={() => navigate("/setup")}>
-          Finish setup
-        </Button>
-      </Flex>
-    </Surface>
+        Rules cannot match on labels until you say which fields hold them. It
+        takes a minute.
+      </Notice>
+    </Flex>
   );
 };

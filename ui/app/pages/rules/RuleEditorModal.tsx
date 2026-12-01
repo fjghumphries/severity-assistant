@@ -201,6 +201,7 @@ export const RuleEditorModal = ({
         <Flex alignItems="center" gap={12}>
           <Button
             variant="accent"
+            color="primary"
             onClick={() => void submit()}
             disabled={saveState === "saving" || blockedByPattern}
           >
@@ -262,6 +263,7 @@ export const RuleEditorModal = ({
                 </Paragraph>
                 <Button
                   variant="accent"
+                  color="primary"
                   onClick={() => {
                     onClose();
                     navigate("/settings");

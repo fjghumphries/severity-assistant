@@ -15,8 +15,10 @@ import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 
 import { SeverityBadge, severityText } from "../components/SeverityBadge";
-import { StatTile } from "../components/StatTile";
+import { KpiCard } from "../components/KpiCard";
+import { SeverityFlowChart } from "../components/SeverityFlow";
 import {
+  useAllProfilesScope,
   useEffectiveRegistry,
   useSharedRegistry,
 } from "../lib/config/ProfileContext";
@@ -52,8 +54,10 @@ import {
   slotFields,
   slotLabels,
 } from "../lib/monitor/query";
+import { severityFlow } from "../lib/monitor/flow";
 import { useDetectorLabels } from "../lib/queries/useDetectorLabels";
 import { PageHeader } from "../components/PageHeader";
+import { Notice } from "../components/Notice";
 import { simulate } from "../lib/simulate/simulate";
 import { DISCOVERY_WINDOWS, DiscoveryWindow } from "../lib/types/discovery";
 import { AppTable } from "../components/AppTable";
@@ -103,7 +107,10 @@ export const Results = () => {
   const [filters, setFilters] = useState<Filters>({});
   // "profile": only events this profile's pipeline processed. "all": every event, so the
   // pipelines can be told apart.
-  const [scope, setScope] = useState<"profile" | "all">("profile");
+  const { allProfiles } = useAllProfilesScope();
+  const [scope, setScope] = useState<"profile" | "all">(
+    allProfiles ? "all" : "profile",
+  );
   const [colourBy, setColourBy] = useState<"outcome" | "pipeline">("outcome");
 
   const { registry, isLoading: registryLoading } = useRegistry();
@@ -203,6 +210,7 @@ export const Results = () => {
       ),
     [rows, dim, detectorName, colouring],
   );
+  const flow = useMemo(() => severityFlow(rows, severityText), [rows]);
   const detectorRows = useMemo(
     () => byDetector(rows, detectorName),
     [rows, detectorName],
@@ -291,20 +299,23 @@ export const Results = () => {
           {scope === "profile" &&
             allRows.length === 0 &&
             everyRow.length > 0 && (
-              <Surface padding={24}>
-                <Text>
-                  <Strong>
+              <Notice
+                tone="neutral"
+                title={
+                  <>
                     No event in this window went through this profile&apos;s
                     pipeline.
-                  </Strong>{" "}
-                  The tenant had{" "}
-                  {everyRow.reduce((n, r) => n + r.c, 0).toLocaleString()}{" "}
-                  events in this window, none of them through this profile. Its
-                  route may be off, or its matcher may not match these events (a
-                  new profile&apos;s matcher starts narrow). Switch to{" "}
-                  <Strong>All pipelines</Strong> to see where they went.
-                </Text>
-              </Surface>
+                  </>
+                }
+              >
+                {" "}
+                The tenant had{" "}
+                {everyRow.reduce((n, r) => n + r.c, 0).toLocaleString()} events
+                in this window, none of them through this profile. Its route may
+                be off, or its matcher may not match these events (a new
+                profile&apos;s matcher starts narrow). Switch to{" "}
+                <Strong>All pipelines</Strong> to see where they went.
+              </Notice>
             )}
           {t.processed === 0 &&
             !(
@@ -312,17 +323,20 @@ export const Results = () => {
               allRows.length === 0 &&
               everyRow.length > 0
             ) && (
-              <Surface padding={24}>
-                <Text>
-                  <Strong>
+              <Notice
+                tone="neutral"
+                title={
+                  <>
                     No event in this window has passed through the app&apos;s
                     pipeline yet.
-                  </Strong>{" "}
-                  Processed and Modified stay at 0 until the route is live.
-                  Until then use &quot;Would change&quot; to preview the effect
-                  of your rules on these events.
-                </Text>
-              </Surface>
+                  </>
+                }
+              >
+                {" "}
+                Processed and Modified stay at 0 until the route is live. Until
+                then use &quot;Would change&quot; to preview the effect of your
+                rules on these events.
+              </Notice>
             )}
           {truncated && (
             <Text>
@@ -365,36 +379,49 @@ export const Results = () => {
             )}
           </Flex>
 
-          <Flex gap={12} flexWrap="wrap">
-            <StatTile
+          <Flex gap={16} flexWrap="wrap">
+            <KpiCard
               label="Events"
-              value={t.total}
-              onClick={() => setOpen("total")}
+              value={t.total.toLocaleString()}
+              detail={`in the last ${window}`}
+              onClick={t.total > 0 ? () => setOpen("total") : undefined}
             />
-            <StatTile
+            <KpiCard
               label="Processed by the app"
-              value={t.processed}
-              onClick={() => setOpen("processed")}
-            />
-            <StatTile
-              label={
-                t.observed > 0 ? "Would be modified (observe mode)" : "Modified"
+              value={t.processed.toLocaleString()}
+              detail={
+                t.total > 0
+                  ? `${Math.round((100 * t.processed) / t.total)}% of events`
+                  : "nothing yet"
               }
-              value={t.modified}
-              tone={t.modified > 0 ? "warn" : "neutral"}
-              onClick={() => setOpen("modified")}
+              onClick={t.processed > 0 ? () => setOpen("processed") : undefined}
             />
-            <StatTile
+            <KpiCard
+              label={t.observed > 0 ? "Would be modified" : "Modified"}
+              value={t.modified.toLocaleString()}
+              detail={
+                t.observed > 0
+                  ? "observe mode: nothing changed yet"
+                  : "severity changed by the app"
+              }
+              tone={t.modified > 0 ? "warn" : "neutral"}
+              onClick={t.modified > 0 ? () => setOpen("modified") : undefined}
+            />
+            <KpiCard
               label="No rule matched"
-              value={t.unmatched}
+              value={t.unmatched.toLocaleString()}
+              detail="events left to the fallback"
               tone={t.unmatched > 0 ? "bad" : "neutral"}
-              onClick={() => setOpen("unmatched")}
+              onClick={t.unmatched > 0 ? () => setOpen("unmatched") : undefined}
             />
             {sim && (
-              <StatTile
-                label="Would change (simulated)"
-                value={sim.changedEvents}
-                onClick={() => setOpen("simulated")}
+              <KpiCard
+                label="Would change"
+                value={sim.changedEvents.toLocaleString()}
+                detail="simulated with the current rules"
+                onClick={
+                  sim.changedEvents > 0 ? () => setOpen("simulated") : undefined
+                }
               />
             )}
           </Flex>
@@ -434,6 +461,17 @@ export const Results = () => {
               </Flex>
             </Surface>
           </Flex>
+
+          <Surface padding={24}>
+            <Flex flexDirection="column" gap={8}>
+              <Heading level={4}>How severities change</Heading>
+              <Text textStyle="small">
+                Events the app processed: the severity they arrived with, what
+                decided the new one, and what they ended with.
+              </Text>
+              <SeverityFlowChart flow={flow} />
+            </Flex>
+          </Surface>
 
           <Surface padding={24}>
             <Flex flexDirection="column" gap={8}>

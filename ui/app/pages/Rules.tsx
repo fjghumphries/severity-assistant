@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 
-import { Flex } from "@dynatrace/strato-components/layouts";
+import { Container, Flex } from "@dynatrace/strato-components/layouts";
 import {
   Heading,
   Paragraph,
@@ -20,7 +20,7 @@ import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import { simulate } from "../lib/simulate/simulate";
 import { isException, Rule } from "../lib/types/rule";
 import { RulesTree } from "./rules/RulesTree";
-import { ExplainModal } from "./rules/ExplainModal";
+import { ExplainPanel } from "./rules/ExplainPanel";
 import { useDetectorNameLookup } from "./rules/shared";
 
 /**
@@ -48,7 +48,7 @@ export const Rules = () => {
     isLoading: registryLoading,
     isError: registryError,
   } = useRegistry();
-  const [explaining, setExplaining] = useState(false);
+  const [explainOpen, setExplainOpen] = useState(false);
   const loadedOnce = useRef(false);
   if (!rulesLoading && !registryLoading) loadedOnce.current = true;
   const { rows: discoveryRows } = useDiscovery("2h");
@@ -185,21 +185,40 @@ export const Rules = () => {
         </Text>
       )}
 
-      <Flex>
-        <Button variant="emphasized" onClick={() => setExplaining(true)}>
-          Explain an event...
-        </Button>
-      </Flex>
-      {explaining && (
-        <ExplainModal
-          rules={rules}
-          registry={registry}
-          eventCatalogue={eventCatalogue}
-          discoveryRows={discoveryRows}
-          detectors={detectors}
-          onClose={() => setExplaining(false)}
-        />
-      )}
+      <Container padding={24}>
+        <Flex flexDirection="column" gap={16}>
+          <Flex
+            justifyContent="space-between"
+            alignItems="center"
+            gap={12}
+            flexWrap="wrap"
+          >
+            <Flex flexDirection="column" gap={4}>
+              <Heading level={4}>Explain an event</Heading>
+              <Text>
+                Pick an event and its labels to see which rule decides its
+                severity, and why the others do not.
+              </Text>
+            </Flex>
+            <Button
+              variant="emphasized"
+              onClick={() => setExplainOpen((open) => !open)}
+              aria-expanded={explainOpen}
+            >
+              {explainOpen ? "Hide" : "Open"}
+            </Button>
+          </Flex>
+          {explainOpen && (
+            <ExplainPanel
+              rules={rules}
+              registry={registry}
+              eventCatalogue={eventCatalogue}
+              discoveryRows={discoveryRows}
+              detectors={detectors}
+            />
+          )}
+        </Flex>
+      </Container>
 
       <RulesTree
         rules={rules}

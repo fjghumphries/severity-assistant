@@ -41,6 +41,7 @@ import type { RouteStateName } from "../lib/deploy/routing";
 import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import { summarizePlan } from "../lib/deploy/describe";
 import { useDetectorNameLookup } from "./rules/shared";
+import { Notice } from "../components/Notice";
 
 type LiveState =
   | { status: "loading" }
@@ -186,12 +187,9 @@ export const Pipeline = () => {
     return (
       <Flex flexDirection="column" padding={32} gap={32}>
         <Heading level={2}>Pipeline</Heading>
-        <Flex alignItems="center" gap={8}>
-          <CriticalIcon />
-          <Paragraph>
-            {rulesErrorMsg ?? "Failed to load rules or the role registry."}
-          </Paragraph>
-        </Flex>
+        <Notice tone="critical">
+          {rulesErrorMsg ?? "Failed to load rules or the role registry."}
+        </Notice>
       </Flex>
     );
   }

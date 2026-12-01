@@ -143,6 +143,7 @@ export const UninstallSection = ({
           <Flex gap={8}>
             <Button
               variant="accent"
+              color="primary"
               disabled={working}
               onClick={() => void uninstall()}
             >

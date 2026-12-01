@@ -379,13 +379,13 @@ export const RulesTree = ({
           tip={
             <>
               Each row is one event or anomaly detector. Its{" "}
-              <strong>rule</strong> applies to every event of that kind,
-              wherever it comes from; <strong>exceptions</strong> underneath
+              <Strong>rule</Strong> applies to every event of that kind,
+              wherever it comes from; <Strong>exceptions</Strong> underneath
               override it for the events whose labels match, so one team or
               environment can differ without affecting anyone else.
               <br />
               <br />
-              Each event or detector can have <strong>one</strong> rule.
+              Each event or detector can have <Strong>one</Strong> rule.
               Exceptions apply top to bottom and the last one that matches wins.
               An exception can also leave the event blank and match on labels
               alone.
@@ -397,6 +397,7 @@ export const RulesTree = ({
         <Flex gap={8}>
           <Button
             variant="accent"
+            color="primary"
             disabled={busy}
             onClick={() => setEditor({ kind: "default", editing: null })}
           >

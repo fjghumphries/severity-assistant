@@ -51,6 +51,7 @@ export const PageHeader = ({ title, subtitle, chips, action, note }: Props) => {
         {action && (
           <Button
             variant="accent"
+            color="primary"
             disabled={action.disabled}
             onClick={() =>
               action.onClick

@@ -1,0 +1,411 @@
+/**
+ * Fleet view helpers: filtering the profile list and a flat, cross-profile list of rules, for an
+ * admin who manages many profiles. Pure -- no SDK or React imports -- so the filtering is tested
+ * without a tenant.
+ */
+
+import type { ProfileRules } from "../config/labelImpact";
+import type { RoleRegistry } from "../types/registry";
+import { getConditions, isException, type Rule } from "../types/rule";
+
+/* ----------------------------- profiles ----------------------------- */
+
+export type ProfileStatusKey =
+  | "loading"
+  | "not-deployed"
+  | "deployed"
+  | "live"
+  | "outdated"
+  | "shadowed"
+  | "not-routed";
+
+export const PROFILE_STATUS_LABEL: Record<ProfileStatusKey, string> = {
+  loading: "Checking...",
+  "not-deployed": "Not deployed",
+  deployed: "Deployed",
+  live: "Live",
+  outdated: "Route out of date",
+  shadowed: "Shadowed",
+  "not-routed": "Deployed, not routed",
+};
+
+export type MatcherBreadth = "every" | "narrow" | "unset";
+
+export function matcherBreadth(matcher: string): MatcherBreadth {
+  const m = matcher.trim();
+  if (m === "") return "unset";
+  return m === "true" ? "every" : "narrow";
+}
+
+/** What the profile filters need to know about one profile. */
+export interface ProfileFacts {
+  name: string;
+  matcher: string;
+  status: ProfileStatusKey;
+  /** "observe" writes `sa.proposed_severity`; anything else writes `event.severity`. */
+  mode: "observe" | "live";
+  /** Stored rules, or null while they are still being read (or could not be). */
+  ruleCount: number | null;
+}
+
+export interface ProfileFilters {
+  query: string;
+  statuses: string[];
+  modes: string[];
+  breadth: string[];
+  /** "empty" and/or "has-rules". */
+  contents: string[];
+}
+
+export const NO_PROFILE_FILTERS: ProfileFilters = {
+  query: "",
+  statuses: [],
+  modes: [],
+  breadth: [],
+  contents: [],
+};
+
+const has = (selected: string[], value: string): boolean =>
+  selected.length === 0 || selected.includes(value);
+
+export function filterProfiles<T extends ProfileFacts>(
+  rows: T[],
+  f: ProfileFilters,
+): T[] {
+  const q = f.query.trim().toLowerCase();
+  return rows.filter((r) => {
+    if (
+      q !== "" &&
+      !r.name.toLowerCase().includes(q) &&
+      !r.matcher.toLowerCase().includes(q)
+    )
+      return false;
+    if (!has(f.statuses, r.status)) return false;
+    if (!has(f.modes, r.mode)) return false;
+    if (!has(f.breadth, matcherBreadth(r.matcher))) return false;
+    if (f.contents.length > 0) {
+      // While the count is unknown a row cannot be judged, so it stays visible.
+      if (r.ruleCount !== null) {
+        const kind = r.ruleCount === 0 ? "empty" : "has-rules";
+        if (!f.contents.includes(kind)) return false;
+      }
+    }
+    return true;
+  });
+}
+
+export function hasProfileFilters(f: ProfileFilters): boolean {
+  return (
+    f.query.trim() !== "" ||
+    f.statuses.length > 0 ||
+    f.modes.length > 0 ||
+    f.breadth.length > 0 ||
+    f.contents.length > 0
+  );
+}
+
+/* ------------------------------ rules ------------------------------- */
+
+export type RuleKind = "rule" | "exception";
+export type TargetKind = "event" | "detector" | "any";
+
+export const BY_VALUE = "by-value";
+
+/** One rule, flattened with the profile it belongs to. */
+export interface RuleRow {
+  /** Unique across profiles: rule ids are only unique within one. */
+  key: string;
+  profileId: string;
+  profileName: string;
+  rule: Rule;
+  kind: RuleKind;
+  targetKind: TargetKind;
+  target: string;
+  /** "Tier = Production, Stage = Prod", or "" for a rule (no conditions). */
+  conditions: string;
+  /** "1".."5" for a fixed severity, or `BY_VALUE`. */
+  severity: string;
+  /** Each condition as `role=value`, for the label-value filter. */
+  labelKeys: string[];
+}
+
+function roleName(registry: RoleRegistry, role: string): string {
+  return registry.roles.find((r) => r.role === role)?.label ?? role;
+}
+
+const valueText = (v: string | null): string =>
+  v === "" || v === null ? "(not set)" : v;
+
+export function flattenRules(
+  all: ProfileRules[],
+  registry: RoleRegistry,
+  detectorName: (id: string) => string,
+): RuleRow[] {
+  const rows: RuleRow[] = [];
+  for (const p of all) {
+    for (const rule of p.rules) {
+      const conds = getConditions(rule).filter((c) => c.role !== null);
+      const targetKind: TargetKind =
+        rule.detector_id !== null
+          ? "detector"
+          : rule.event_name !== null
+            ? "event"
+            : "any";
+      rows.push({
+        key: `${p.profileId}:${rule.rule_id}`,
+        profileId: p.profileId,
+        profileName: p.profileName,
+        rule,
+        kind: isException(rule) ? "exception" : "rule",
+        targetKind,
+        target:
+          targetKind === "detector"
+            ? `Detector: ${detectorName(rule.detector_id as string)}`
+            : targetKind === "event"
+              ? (rule.event_name as string)
+              : "(any event)",
+        conditions: conds
+          .map(
+            (c) =>
+              `${roleName(registry, c.role as string)} = ${valueText(c.value)}`,
+          )
+          .join(", "),
+        severity:
+          rule.rule_type === "threshold" ? BY_VALUE : (rule.severity ?? ""),
+        labelKeys: conds.map((c) => `${c.role}=${c.value ?? ""}`),
+      });
+    }
+  }
+  // Same profile together, then by target; within a target the rule first, then exceptions in the
+  // order they are evaluated.
+  return rows.sort(
+    (a, b) =>
+      a.profileName.localeCompare(b.profileName) ||
+      a.target.localeCompare(b.target) ||
+      (a.kind === b.kind ? 0 : a.kind === "rule" ? -1 : 1) ||
+      (a.rule.order ?? 0) - (b.rule.order ?? 0),
+  );
+}
+
+export interface RuleFilters {
+  query: string;
+  profiles: string[];
+  kinds: string[];
+  targets: string[];
+  severities: string[];
+  /** `role=value` keys; a rule matches when it has at least one of them. */
+  labelValues: string[];
+  /** "on" and/or "off". */
+  states: string[];
+}
+
+export const NO_RULE_FILTERS: RuleFilters = {
+  query: "",
+  profiles: [],
+  kinds: [],
+  targets: [],
+  severities: [],
+  labelValues: [],
+  states: [],
+};
+
+export function hasRuleFilters(f: RuleFilters): boolean {
+  return (
+    f.query.trim() !== "" ||
+    f.profiles.length > 0 ||
+    f.kinds.length > 0 ||
+    f.targets.length > 0 ||
+    f.severities.length > 0 ||
+    f.labelValues.length > 0 ||
+    f.states.length > 0
+  );
+}
+
+export function filterRuleRows(rows: RuleRow[], f: RuleFilters): RuleRow[] {
+  const q = f.query.trim().toLowerCase();
+  return rows.filter((r) => {
+    if (
+      q !== "" &&
+      !`${r.profileName} ${r.target} ${r.conditions} ${r.rule.name}`
+        .toLowerCase()
+        .includes(q)
+    )
+      return false;
+    if (!has(f.profiles, r.profileId)) return false;
+    if (!has(f.kinds, r.kind)) return false;
+    if (!has(f.targets, r.targetKind)) return false;
+    if (!has(f.severities, r.severity)) return false;
+    if (!has(f.states, r.rule.enabled ? "on" : "off")) return false;
+    if (
+      f.labelValues.length > 0 &&
+      !r.labelKeys.some((k) => f.labelValues.includes(k))
+    )
+      return false;
+    return true;
+  });
+}
+
+export interface LabelValueOption {
+  /** `role=value`. */
+  key: string;
+  label: string;
+  count: number;
+}
+
+/** The label values that rules actually use, so the filter offers only values that exist. */
+export function labelValueOptions(
+  rows: RuleRow[],
+  registry: RoleRegistry,
+): LabelValueOption[] {
+  const counts = new Map<string, number>();
+  for (const r of rows)
+    for (const k of new Set(r.labelKeys))
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+  return [...counts.entries()]
+    .map(([key, count]) => {
+      const i = key.indexOf("=");
+      const role = key.slice(0, i);
+      return {
+        key,
+        count,
+        label: `${roleName(registry, role)} = ${valueText(key.slice(i + 1))}`,
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/* ------------------------------- KPIs -------------------------------- */
+
+export interface ProfileKpis {
+  profiles: number;
+  live: number;
+  observe: number;
+  /** Not deployed, route out of date, or shadowed: something an admin has to act on. */
+  attention: number;
+  /** Profiles known to have no rules (still-unknown counts are not included). */
+  empty: number;
+}
+
+export function profileKpis(
+  rows: Pick<ProfileFacts, "status" | "mode" | "ruleCount">[],
+): ProfileKpis {
+  const attentionStates: ProfileStatusKey[] = [
+    "not-deployed",
+    "outdated",
+    "shadowed",
+  ];
+  return {
+    profiles: rows.length,
+    live: rows.filter((r) => r.status === "live").length,
+    observe: rows.filter((r) => r.mode === "observe").length,
+    attention: rows.filter((r) => attentionStates.includes(r.status)).length,
+    empty: rows.filter((r) => r.ruleCount === 0).length,
+  };
+}
+
+export interface RuleKpis {
+  rules: number;
+  exceptions: number;
+  /** Profiles with at least one rule. */
+  profilesWithRules: number;
+  off: number;
+  byValue: number;
+}
+
+export function ruleKpis(rows: RuleRow[]): RuleKpis {
+  return {
+    rules: rows.filter((r) => r.kind === "rule").length,
+    exceptions: rows.filter((r) => r.kind === "exception").length,
+    profilesWithRules: new Set(rows.map((r) => r.profileId)).size,
+    off: rows.filter((r) => !r.rule.enabled).length,
+    byValue: rows.filter((r) => r.severity === BY_VALUE).length,
+  };
+}
+
+/* ---------------------------- quick tabs ----------------------------- */
+
+export type ProfileTab = "all" | "attention" | "live" | "observe" | "empty";
+
+const ATTENTION: ProfileStatusKey[] = ["not-deployed", "outdated", "shadowed"];
+
+export function inProfileTab(r: ProfileFacts, tab: ProfileTab): boolean {
+  switch (tab) {
+    case "all":
+      return true;
+    case "attention":
+      return ATTENTION.includes(r.status);
+    case "live":
+      return r.status === "live";
+    case "observe":
+      return r.mode === "observe";
+    case "empty":
+      return r.ruleCount === 0;
+  }
+}
+
+export function profileTabCounts(
+  rows: ProfileFacts[],
+): Record<ProfileTab, number> {
+  const tabs: ProfileTab[] = ["all", "attention", "live", "observe", "empty"];
+  return Object.fromEntries(
+    tabs.map((t) => [t, rows.filter((r) => inProfileTab(r, t)).length]),
+  ) as Record<ProfileTab, number>;
+}
+
+export type IssueTone = "critical" | "warning" | "neutral";
+
+/** The one thing most worth an admin's attention about a profile, in plain words; null if fine. */
+export function profileIssue(
+  r: ProfileFacts,
+): { text: string; tone: IssueTone } | null {
+  if (matcherBreadth(r.matcher) === "unset")
+    return { text: "Route matcher is not set", tone: "critical" };
+  if (r.status === "shadowed")
+    return {
+      text: "Another route above it takes its events",
+      tone: "critical",
+    };
+  if (r.status === "not-deployed")
+    return { text: "Not deployed: no severities are applied", tone: "warning" };
+  if (r.status === "outdated")
+    return {
+      text: "Route is out of date: update it on Pipeline",
+      tone: "warning",
+    };
+  if (r.ruleCount === 0) return { text: "No rules yet", tone: "warning" };
+  if (matcherBreadth(r.matcher) === "every")
+    return {
+      text: "Takes every event: other routes stop receiving them",
+      tone: "warning",
+    };
+  if (r.status === "not-routed")
+    return {
+      text: "Deployed but not routed: it takes no events",
+      tone: "neutral",
+    };
+  return null;
+}
+
+export type RuleTab = "all" | "rule" | "exception" | "off" | "by-value";
+
+export function inRuleTab(r: RuleRow, tab: RuleTab): boolean {
+  switch (tab) {
+    case "all":
+      return true;
+    case "rule":
+      return r.kind === "rule";
+    case "exception":
+      return r.kind === "exception";
+    case "off":
+      return !r.rule.enabled;
+    case "by-value":
+      return r.severity === BY_VALUE;
+  }
+}
+
+export function ruleTabCounts(rows: RuleRow[]): Record<RuleTab, number> {
+  const tabs: RuleTab[] = ["all", "rule", "exception", "off", "by-value"];
+  return Object.fromEntries(
+    tabs.map((t) => [t, rows.filter((r) => inRuleTab(r, t)).length]),
+  ) as Record<RuleTab, number>;
+}

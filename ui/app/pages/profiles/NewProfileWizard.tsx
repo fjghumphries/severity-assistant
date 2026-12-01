@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
+  Code,
   Paragraph,
   Strong,
   Text,
@@ -101,6 +102,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
           {step < 2 ? (
             <Button
               variant="accent"
+              color="primary"
               disabled={!stepOk}
               onClick={() => setStep(step + 1)}
             >
@@ -109,6 +111,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
           ) : (
             <Button
               variant="accent"
+              color="primary"
               disabled={!stepOk || state === "saving"}
               onClick={create}
             >
@@ -201,7 +204,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
 
             {matcher && (
               <Text>
-                Matcher: <code>{matcher}</code>
+                Matcher: <Code>{matcher}</Code>
               </Text>
             )}
             {problems.map((p, i) => (
@@ -244,7 +247,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
                 <Strong>Name:</Strong> {name.trim()}
               </Text>
               <Text>
-                <Strong>Takes:</Strong> <code>{matcher}</code>
+                <Strong>Takes:</Strong> <Code>{matcher}</Code>
               </Text>
               <Text>
                 Nothing is deployed or routed yet. Add rules, then deploy and

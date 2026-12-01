@@ -85,6 +85,7 @@ export const SaveBar = ({
             )}
             <Button
               variant="accent"
+              color="primary"
               disabled={!canSave || saving}
               onClick={onSave}
             >

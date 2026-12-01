@@ -3,11 +3,14 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import { Button } from "@dynatrace/strato-components/buttons";
-import { MessageContainer } from "@dynatrace/strato-components/content";
 
 import { needsSetup } from "../lib/config/firstRun";
 import { useFlowStatus } from "../lib/config/FlowStatus";
-import { useSharedRegistry } from "../lib/config/ProfileContext";
+import {
+  useAllProfilesScope,
+  useSharedRegistry,
+} from "../lib/config/ProfileContext";
+import { Notice } from "./Notice";
 import { nextStep } from "../lib/deploy/nextStep";
 
 /**
@@ -20,9 +23,11 @@ export const DeployBanner = () => {
   const { pathname } = useLocation();
   const { deploy, route, enabledRules } = useFlowStatus();
   const { registry } = useSharedRegistry();
+  const { allProfiles } = useAllProfilesScope();
 
   // Until the labels are set up there is nothing to deploy; the Finish setup banner is the one notice.
-  if (pathname === "/pipeline" || needsSetup(registry)) return null;
+  if (pathname === "/pipeline" || allProfiles || needsSetup(registry))
+    return null;
   const step = nextStep({
     kind: deploy?.kind ?? null,
     route,
@@ -32,15 +37,21 @@ export const DeployBanner = () => {
 
   return (
     <Flex paddingX={32} paddingTop={16}>
-      <MessageContainer variant={step.tone} style={{ width: "100%" }}>
-        <MessageContainer.Title>{step.title}</MessageContainer.Title>
-        <MessageContainer.Description>{step.body}</MessageContainer.Description>
-        <MessageContainer.Actions>
-          <Button variant="accent" onClick={() => navigate(step.action.to)}>
+      <Notice
+        tone={step.tone}
+        title={step.title}
+        action={
+          <Button
+            variant="emphasized"
+            color={step.tone === "critical" ? "critical" : "primary"}
+            onClick={() => navigate(step.action.to)}
+          >
             {step.action.label}
           </Button>
-        </MessageContainer.Actions>
-      </MessageContainer>
+        }
+      >
+        {step.body}
+      </Notice>
     </Flex>
   );
 };

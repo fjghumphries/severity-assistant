@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { readPipelineIndex, readRouting } from "../deploy/pipelineApi";
+import { describeRouteStateFor } from "../deploy/routing";
+import type { ProfileStatusKey } from "../fleet/fleet";
+import { useSharedRegistry } from "./ProfileContext";
+import { DEFAULT_PROFILE_ID, listProfiles } from "./profiles";
+import { useRefetchOnStatePrefix } from "./stateEvents";
+
+/**
+ * Where each profile stands in the tenant (deployed, routed, live...), from two small settings
+ * reads, for the status dots in the profile list. Does not compile or diff, so it never says "out
+ * of date" the way the Pipeline screen does. Statuses are "loading" until the reads finish.
+ */
+export function useProfileStatuses(): Map<string, ProfileStatusKey> {
+  const { registry } = useSharedRegistry();
+  const [live, setLive] = useState<{
+    pipelines: Map<string, string>;
+    routing: Parameters<typeof describeRouteStateFor>[0];
+  } | null>(null);
+
+  const load = useCallback(async () => {
+    const [pipelines, routing] = await Promise.allSettled([
+      readPipelineIndex(),
+      readRouting(),
+    ]);
+    if (pipelines.status !== "fulfilled" || routing.status !== "fulfilled") {
+      setLive(null);
+      return;
+    }
+    setLive({
+      pipelines: pipelines.value,
+      routing: routing.value.value.routingEntries.map((e) => ({
+        ...e,
+        description: "",
+        pipelineType: "custom",
+      })),
+    });
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+  // A save of any profile's settings or rules may change what is deployed.
+  useRefetchOnStatePrefix("severity-assistant.", load);
+
+  return useMemo(() => {
+    const out = new Map<string, ProfileStatusKey>();
+    if (!registry) return out;
+    for (const p of listProfiles(registry)) {
+      const profile =
+        p.id === DEFAULT_PROFILE_ID
+          ? {
+              customId: registry.pipelineCustomId,
+              matcher: registry.routeMatcher,
+            }
+          : (() => {
+              const x = registry.profiles?.find((q) => q.id === p.id);
+              return {
+                customId: x?.pipelineCustomId ?? "",
+                matcher: x?.routeMatcher ?? "",
+              };
+            })();
+      if (!live) {
+        out.set(p.id, "loading");
+        continue;
+      }
+      const objectId = live.pipelines.get(profile.customId);
+      if (!objectId) {
+        out.set(p.id, "not-deployed");
+        continue;
+      }
+      const state = describeRouteStateFor(
+        live.routing,
+        objectId,
+        profile.matcher,
+      ).state;
+      out.set(
+        p.id,
+        state === "live"
+          ? "live"
+          : state === "outdated"
+            ? "outdated"
+            : state === "shadowed"
+              ? "shadowed"
+              : "not-routed",
+      );
+    }
+    return out;
+  }, [registry, live]);
+}

@@ -3,11 +3,12 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
 import {
+  Code,
+  ExternalLink,
   Heading,
   Paragraph,
   Strong,
   Text,
-  ExternalLink,
 } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { TextInput } from "@dynatrace/strato-components/forms";
@@ -217,6 +218,16 @@ const FAQ: Faq[] = [
     topic: "Reference: what the app builds",
     q: "Which fields does it write on an event?",
     a: "event.severity, plus sa.source (whether a rule, an exception, or nothing matched) and sa.original_severity (what the event arrived with) so the Results screen can show what changed.",
+  },
+  {
+    topic: "Working with many profiles",
+    q: "How do I find my way around when there are many profiles?",
+    a: "The Profiles tab has a filter bar (search, status, mode, who takes events, has rules) and pages of 10, with the main issue of each profile in its own column. The profile list on the left of Rules, Pipeline and Results has a search box, and the selector in the top strip shows your recent profiles first. Choose All profiles to see every profile at once: on Rules it is a read-only table of every rule you can filter by profile, kind, target, severity, label value or on/off, with Edit in <profile> on each row; on Results it covers all pipelines. Pipeline always works on one profile, so it asks you to choose.",
+  },
+  {
+    topic: "Checking the result",
+    q: "How do I read the \"How severities change\" diagram on Results?",
+    a: "It follows events from the severity they arrived with, through what decided the new one (a rule, an exception, or no rule matched), to the severity they ended up with. The middle column says which kind of rule decided, not which individual rule, because the event does not record that. Use it to see how many events keep their severity and how many fall through to the profile's fallback.",
   },
   {
     topic: "Checking the result",
@@ -512,7 +523,7 @@ export const GettingStarted = () => {
                   <Paragraph>
                     Do not add fields to the detector&apos;s query to get the
                     number into the text, such as{" "}
-                    <code>fieldsAdd max_cpu = arrayMax(cpu_usage)</code>. It
+                    <Code>fieldsAdd max_cpu = arrayMax(cpu_usage)</Code>. It
                     works, but a changing value in the query result counts as a
                     new timeseries, so Dynatrace opens a new alert, and with it
                     a new problem, every time the value changes. On a test
@@ -538,7 +549,7 @@ export const GettingStarted = () => {
                 <Prose>
                   <Paragraph>
                     Use a static threshold on the series, for example{" "}
-                    <code>ABOVE 90</code>. It only decides when the detector
+                    <Code>ABOVE 90</Code>. It only decides when the detector
                     raises an event; the rules in this app decide its severity
                     from the number.
                   </Paragraph>
@@ -551,7 +562,7 @@ export const GettingStarted = () => {
                   <Paragraph>
                     In the detector&apos;s event properties, put the value in
                     the description after a fixed label, using the{" "}
-                    <code>{"{severity}"}</code> placeholder. It holds the metric
+                    <Code>{"{severity}"}</Code> placeholder. It holds the metric
                     value that opened the alert.
                   </Paragraph>
                 </Prose>
@@ -566,12 +577,12 @@ export const GettingStarted = () => {
                     with the higher threshold) and give each its own rule.
                   </Paragraph>
                   <Paragraph>
-                    Events of type <code>CUSTOM_ALERT</code> are not merged into
+                    Events of type <Code>CUSTOM_ALERT</Code> are not merged into
                     existing problems by default. With one event per alert that
                     usually does not matter; if you still see several problems
                     for one condition, add the event property{" "}
-                    <code>dt.davis.is_merging_allowed</code> with the value{" "}
-                    <code>true</code>.
+                    <Code>dt.davis.is_merging_allowed</Code> with the value{" "}
+                    <Code>true</Code>.
                   </Paragraph>
                 </Prose>
 

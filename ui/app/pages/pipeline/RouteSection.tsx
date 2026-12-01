@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
+  Code,
   Heading,
   Paragraph,
   Strong,
@@ -165,8 +166,8 @@ export const RouteSection = ({
       {state && <Paragraph>{STATE_TEXT[state.state]}</Paragraph>}
       {state?.state === "outdated" && (
         <Paragraph>
-          The route takes <code>{state.liveMatcher?.trim()}</code>; this profile
-          now takes <code>{matcher.trim()}</code>. Update the route to apply the
+          The route takes <Code>{state.liveMatcher?.trim()}</Code>; this profile
+          now takes <Code>{matcher.trim()}</Code>. Update the route to apply the
           new matcher.
         </Paragraph>
       )}
@@ -213,6 +214,7 @@ export const RouteSection = ({
           <>
             <Button
               variant="accent"
+              color="primary"
               disabled={
                 !routing ||
                 writing ||
@@ -242,6 +244,7 @@ export const RouteSection = ({
           <>
             <Button
               variant="accent"
+              color="primary"
               disabled={writing || plan?.noChange}
               onClick={() => void apply()}
             >

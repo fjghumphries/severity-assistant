@@ -3,6 +3,17 @@
 Newest first. Release notes with the downloads are on the
 [Releases page](https://github.com/fjghumphries/severity-assistant/releases).
 
+### 0.2.8 (2026-12-01)
+
+**Added**
+- **Built for many profiles.** The Profiles tab has a filter bar (search, status, mode, who takes events, has rules), status tabs with counts, a "Main issue" column and paging. The profile selector has search and a "Recent" group, and an **All profiles** entry. On Rules, All profiles is a read-only table of every rule across profiles with filters (profile, kind, target, severity, label value, on/off) and "Edit in <profile>". A profile whose rules could not be read is reported as such instead of "0 rules".
+- **Results: "How severities change".** A Sankey diagram from the severity events arrived with, through what decided (rule, exception, no rule matched), to the severity they ended up with. It needs no extra query. It uses an unstable Strato chart, isolated so a platform change cannot break the rest of the screen.
+- Headline KPI cards on Results.
+
+**Changed**
+- **New layout.** Navigation moved from the left rail to tabs in the app header. Rules, Pipeline and Results get a left profile list with a status dot per profile. Pipeline asks for a profile when All profiles is selected.
+- Notices share one component; "Explain this event" is a collapsible card on Rules.
+
 ### 0.2.7 (2026-11-19)
 
 **Changed**

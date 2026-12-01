@@ -19,10 +19,34 @@ export const FIELD_MAP = {
 } as const;
 
 export const testRoles = (): RoleDefinition[] => [
-  { role: "business_unit", label: "Business Unit", field: FIELD_MAP.business_unit, cardinality: "single", enabled: true },
-  { role: "application", label: "Application", field: FIELD_MAP.application, cardinality: "single", enabled: true },
-  { role: "tier", label: "Tier", field: FIELD_MAP.tier, cardinality: "single", enabled: true },
-  { role: "stage", label: "Stage", field: FIELD_MAP.stage, cardinality: "single", enabled: true },
+  {
+    role: "business_unit",
+    label: "Business Unit",
+    field: FIELD_MAP.business_unit,
+    cardinality: "single",
+    enabled: true,
+  },
+  {
+    role: "application",
+    label: "Application",
+    field: FIELD_MAP.application,
+    cardinality: "single",
+    enabled: true,
+  },
+  {
+    role: "tier",
+    label: "Tier",
+    field: FIELD_MAP.tier,
+    cardinality: "single",
+    enabled: true,
+  },
+  {
+    role: "stage",
+    label: "Stage",
+    field: FIELD_MAP.stage,
+    cardinality: "single",
+    enabled: true,
+  },
 ];
 
 /** Narrow matcher, fallback "flag 5" so unmatched events are visible via sa.unmatched. */
@@ -58,7 +82,10 @@ const exc = (
 ): Rule => {
   const patch: Partial<Rule> = { event_name: target, severity, order };
   conditions.forEach(([role, value], i) => {
-    Object.assign(patch, { [`md${i + 1}_role`]: role, [`md${i + 1}_value`]: value });
+    Object.assign(patch, {
+      [`md${i + 1}_role`]: role,
+      [`md${i + 1}_value`]: value,
+    });
   });
   return base(id, `${target} exception ${order}`, patch);
 };
@@ -79,8 +106,26 @@ export const testRules = (): Rule[] => [
   // both and the later one must win (D20). Identical conditions are rejected by the app by design.
   exc("dbg-exc-0", "SATEST-OVERRIDE", 0, [["business_unit", "bu1"]], "1"),
   exc("dbg-exc-1", "SATEST-OVERRIDE", 1, [["business_unit", "bu2"]], "5"),
-  exc("dbg-exc-2", "SATEST-OVERRIDE", 2, [["business_unit", "bu1"], ["tier", "bronze"]], "4"),
-  exc("dbg-exc-3", "SATEST-MULTI", 3, [["business_unit", "bu1"], ["tier", "bronze"]], "1"),
+  exc(
+    "dbg-exc-2",
+    "SATEST-OVERRIDE",
+    2,
+    [
+      ["business_unit", "bu1"],
+      ["tier", "bronze"],
+    ],
+    "4",
+  ),
+  exc(
+    "dbg-exc-3",
+    "SATEST-MULTI",
+    3,
+    [
+      ["business_unit", "bu1"],
+      ["tier", "bronze"],
+    ],
+    "1",
+  ),
   exc("dbg-exc-4", "SATEST-NULLTAG", 4, [["business_unit", ""]], "2"),
 ];
 
@@ -101,17 +146,83 @@ const tags = (bu?: string, tier?: string): Record<string, string> => {
 
 /** One event per behaviour. Thresholds: >=50 -> 1, >=20 -> 2, >=10 -> 3, >=5 -> 4, else 5. */
 export const fixtureCases: FixtureCase[] = [
-  { id: "C1", title: "SATEST-DEFAULT", properties: {}, expectSeverity: "3", expectSource: "default" },
-  { id: "C2", title: "SATEST-OVERRIDE", properties: tags("bu1"), expectSeverity: "1", expectSource: "exception" },
-  { id: "C3", title: "SATEST-OVERRIDE", properties: tags("bu1", "bronze"), expectSeverity: "4", expectSource: "exception" },
-  { id: "C4", title: "SATEST-OVERRIDE", properties: tags("bu2"), expectSeverity: "5", expectSource: "exception" },
-  { id: "C5", title: "SATEST-OVERRIDE", properties: tags("bu9"), expectSeverity: "2", expectSource: "default" },
-  { id: "C6", title: "SATEST-MULTI", properties: tags("bu1", "bronze"), expectSeverity: "1", expectSource: "exception" },
-  { id: "C7", title: "SATEST-MULTI", properties: tags("bu1", "gold"), expectSeverity: "3", expectSource: "default" },
-  { id: "C8", title: "SATEST-NULLTAG", properties: {}, expectSeverity: "2", expectSource: "exception" },
-  { id: "C9", title: "SATEST-THRESHOLD", properties: { "event.description": "Failure rate increased to 85%" }, expectSeverity: "1", expectSource: "default" },
-  { id: "C10", title: "SATEST-THRESHOLD", properties: { "event.description": "Failure rate increased to 7%" }, expectSeverity: "4", expectSource: "default" },
-  { id: "C11", title: "SATEST-UNMATCHED", properties: {}, expectSeverity: "5", expectSource: "unmatched" },
+  {
+    id: "C1",
+    title: "SATEST-DEFAULT",
+    properties: {},
+    expectSeverity: "3",
+    expectSource: "default",
+  },
+  {
+    id: "C2",
+    title: "SATEST-OVERRIDE",
+    properties: tags("bu1"),
+    expectSeverity: "1",
+    expectSource: "exception",
+  },
+  {
+    id: "C3",
+    title: "SATEST-OVERRIDE",
+    properties: tags("bu1", "bronze"),
+    expectSeverity: "4",
+    expectSource: "exception",
+  },
+  {
+    id: "C4",
+    title: "SATEST-OVERRIDE",
+    properties: tags("bu2"),
+    expectSeverity: "5",
+    expectSource: "exception",
+  },
+  {
+    id: "C5",
+    title: "SATEST-OVERRIDE",
+    properties: tags("bu9"),
+    expectSeverity: "2",
+    expectSource: "default",
+  },
+  {
+    id: "C6",
+    title: "SATEST-MULTI",
+    properties: tags("bu1", "bronze"),
+    expectSeverity: "1",
+    expectSource: "exception",
+  },
+  {
+    id: "C7",
+    title: "SATEST-MULTI",
+    properties: tags("bu1", "gold"),
+    expectSeverity: "3",
+    expectSource: "default",
+  },
+  {
+    id: "C8",
+    title: "SATEST-NULLTAG",
+    properties: {},
+    expectSeverity: "2",
+    expectSource: "exception",
+  },
+  {
+    id: "C9",
+    title: "SATEST-THRESHOLD",
+    properties: { "event.description": "Failure rate increased to 85%" },
+    expectSeverity: "1",
+    expectSource: "default",
+  },
+  {
+    id: "C10",
+    title: "SATEST-THRESHOLD",
+    properties: { "event.description": "Failure rate increased to 7%" },
+    expectSeverity: "4",
+    expectSource: "default",
+  },
+  {
+    id: "C11",
+    title: "SATEST-UNMATCHED",
+    properties: {},
+    expectSeverity: "5",
+    expectSource: "unmatched",
+  },
 ];
 
 /** The ingest body for one case. `sa.run_id` makes every run's assertions independent. */
@@ -119,6 +230,11 @@ export function ingestBody(c: FixtureCase, runId: string) {
   return {
     eventType: "CUSTOM_INFO",
     title: c.title,
-    properties: { ...c.properties, "sa.fixture": "true", "sa.run_id": runId, "sa.case": c.id },
+    properties: {
+      ...c.properties,
+      "sa.fixture": "true",
+      "sa.run_id": runId,
+      "sa.case": c.id,
+    },
   };
 }

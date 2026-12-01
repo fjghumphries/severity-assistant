@@ -62,6 +62,7 @@ function AppTableImpl<T extends DataTableRowData>(props: DataTableProps<T>) {
 }
 
 export const AppTable = Object.assign(AppTableImpl, {
+  Pagination: DataTable.Pagination,
   ExpandableRow: DataTable.ExpandableRow,
   ExpandableRowWrapper: DataTable.ExpandableRowWrapper,
 });

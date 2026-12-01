@@ -221,6 +221,7 @@ export const RulesTransfer = () => {
                 </Flex>
                 <Button
                   variant="accent"
+                  color="primary"
                   disabled={busy}
                   onClick={() => void apply()}
                 >

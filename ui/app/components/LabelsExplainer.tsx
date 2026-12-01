@@ -2,6 +2,7 @@ import React from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
+  Code,
   Paragraph,
   Strong,
   Text,
@@ -24,7 +25,7 @@ export const LabelsExplainer = () => (
     </Paragraph>
     <Paragraph>
       In most tenants these facts already exist as <Strong>primary tags</Strong>{" "}
-      on your events (fields such as <code>primary_tags.tier</code>). Map each
+      on your events (fields such as <Code>primary_tags.tier</Code>). Map each
       label to the field that holds its value. Use whatever fits your
       organisation: a business unit, an application name, a tier, a team, an
       environment. The four suggested labels are only a starting point; you can

@@ -1,0 +1,261 @@
+import { emptyRegistry } from "../types/registry";
+import { emptyRule, type Rule } from "../types/rule";
+import {
+  BY_VALUE,
+  filterProfiles,
+  filterRuleRows,
+  flattenRules,
+  labelValueOptions,
+  matcherBreadth,
+  NO_PROFILE_FILTERS,
+  NO_RULE_FILTERS,
+  profileIssue,
+  profileKpis,
+  profileTabCounts,
+  ruleKpis,
+  type ProfileFacts,
+} from "./fleet";
+
+const registry = {
+  ...emptyRegistry(),
+  roles: [
+    {
+      role: "tier",
+      label: "Tier",
+      field: "primary_tags.tier",
+      cardinality: "single" as const,
+      enabled: true,
+    },
+  ],
+};
+
+const rule = (patch: Partial<Rule>): Rule => ({
+  ...emptyRule(),
+  rule_id: "r1",
+  name: "n",
+  severity: "3",
+  ...patch,
+});
+
+describe("profile filters", () => {
+  const p = (patch: Partial<ProfileFacts>): ProfileFacts => ({
+    name: "Alpha",
+    matcher: 'matchesValue(primary_tags.bu, "a")',
+    status: "live",
+    mode: "live",
+    ruleCount: 3,
+    ...patch,
+  });
+  const rows = [
+    p({}),
+    p({ name: "Beta", status: "not-deployed", ruleCount: 0 }),
+    p({ name: "Gamma", matcher: "true", mode: "observe" }),
+    p({ name: "Delta", matcher: "", ruleCount: null }),
+  ];
+
+  it("returns everything with no filters", () => {
+    expect(filterProfiles(rows, NO_PROFILE_FILTERS)).toHaveLength(4);
+  });
+
+  it("searches name and matcher, case-insensitively", () => {
+    expect(
+      filterProfiles(rows, { ...NO_PROFILE_FILTERS, query: "GAMM" }).map(
+        (r) => r.name,
+      ),
+    ).toEqual(["Gamma"]);
+    expect(
+      filterProfiles(rows, { ...NO_PROFILE_FILTERS, query: "matchesvalue" }),
+    ).toHaveLength(2);
+  });
+
+  it("combines facets with AND across facets and OR within one", () => {
+    const f = { ...NO_PROFILE_FILTERS, statuses: ["live", "not-deployed"] };
+    expect(filterProfiles(rows, f)).toHaveLength(4);
+    expect(
+      filterProfiles(rows, { ...f, modes: ["observe"] }).map((r) => r.name),
+    ).toEqual(["Gamma"]);
+  });
+
+  it("filters by matcher breadth", () => {
+    expect(matcherBreadth("true")).toBe("every");
+    expect(matcherBreadth("  ")).toBe("unset");
+    expect(
+      filterProfiles(rows, { ...NO_PROFILE_FILTERS, breadth: ["every"] }).map(
+        (r) => r.name,
+      ),
+    ).toEqual(["Gamma"]);
+  });
+
+  it("filters empty profiles but keeps rows whose count is still unknown", () => {
+    const names = filterProfiles(rows, {
+      ...NO_PROFILE_FILTERS,
+      contents: ["empty"],
+    }).map((r) => r.name);
+    expect(names).toEqual(["Beta", "Delta"]);
+  });
+});
+
+describe("rule rows", () => {
+  const all = [
+    {
+      profileId: "b",
+      profileName: "Beta",
+      rules: [
+        rule({ rule_id: "x", event_name: "Disk full", severity: "2" }),
+        rule({
+          rule_id: "y",
+          event_name: "Disk full",
+          md1_role: "tier",
+          md1_value: "Prod",
+          order: 1,
+          severity: "1",
+        }),
+      ],
+    },
+    {
+      profileId: "a",
+      profileName: "Alpha",
+      rules: [
+        rule({
+          rule_id: "x",
+          detector_id: "det-1",
+          rule_type: "threshold",
+          severity: null,
+          enabled: false,
+        }),
+      ],
+    },
+  ];
+  const rows = flattenRules(all, registry, (id) => `Name of ${id}`);
+
+  it("keeps same-named rule ids of different profiles apart", () => {
+    expect(new Set(rows.map((r) => r.key)).size).toBe(3);
+  });
+
+  it("sorts by profile, then target, rule before exception", () => {
+    expect(rows.map((r) => `${r.profileName}/${r.kind}`)).toEqual([
+      "Alpha/rule",
+      "Beta/rule",
+      "Beta/exception",
+    ]);
+  });
+
+  it("describes targets, conditions and by-value severity", () => {
+    expect(rows[0].target).toBe("Detector: Name of det-1");
+    expect(rows[0].severity).toBe(BY_VALUE);
+    expect(rows[2].conditions).toBe("Tier = Prod");
+  });
+
+  it("filters by profile, kind, target type, severity, state and label value", () => {
+    const f = NO_RULE_FILTERS;
+    expect(filterRuleRows(rows, { ...f, profiles: ["b"] })).toHaveLength(2);
+    expect(filterRuleRows(rows, { ...f, kinds: ["exception"] })).toHaveLength(
+      1,
+    );
+    expect(filterRuleRows(rows, { ...f, targets: ["detector"] })).toHaveLength(
+      1,
+    );
+    expect(
+      filterRuleRows(rows, { ...f, severities: [BY_VALUE, "1"] }),
+    ).toHaveLength(2);
+    expect(filterRuleRows(rows, { ...f, states: ["off"] })).toHaveLength(1);
+    expect(
+      filterRuleRows(rows, { ...f, labelValues: ["tier=Prod"] }),
+    ).toHaveLength(1);
+    expect(filterRuleRows(rows, { ...f, query: "disk" })).toHaveLength(2);
+  });
+
+  it("offers only the label values rules actually use", () => {
+    expect(labelValueOptions(rows, registry)).toEqual([
+      { key: "tier=Prod", label: "Tier = Prod", count: 1 },
+    ]);
+  });
+});
+
+describe("KPIs", () => {
+  it("counts what needs attention and what is empty", () => {
+    const k = profileKpis([
+      { status: "live", mode: "live", ruleCount: 2 },
+      { status: "not-deployed", mode: "observe", ruleCount: 0 },
+      { status: "shadowed", mode: "live", ruleCount: null },
+      { status: "deployed", mode: "live", ruleCount: 1 },
+    ]);
+    expect(k).toEqual({
+      profiles: 4,
+      live: 1,
+      observe: 1,
+      attention: 2,
+      empty: 1,
+    });
+  });
+
+  it("counts rules, exceptions, off and by-value", () => {
+    const rows = flattenRules(
+      [
+        {
+          profileId: "a",
+          profileName: "A",
+          rules: [
+            rule({ rule_id: "1", event_name: "E" }),
+            rule({
+              rule_id: "2",
+              event_name: "E",
+              md1_role: "tier",
+              md1_value: "x",
+              order: 1,
+              enabled: false,
+            }),
+            rule({
+              rule_id: "3",
+              event_name: "F",
+              rule_type: "threshold",
+              severity: null,
+            }),
+          ],
+        },
+        { profileId: "b", profileName: "B", rules: [] },
+      ],
+      registry,
+      (id) => id,
+    );
+    expect(ruleKpis(rows)).toEqual({
+      rules: 2,
+      exceptions: 1,
+      profilesWithRules: 1,
+      off: 1,
+      byValue: 1,
+    });
+  });
+});
+
+describe("quick tabs and issues", () => {
+  const f = (patch: Partial<ProfileFacts>): ProfileFacts => ({
+    name: "P",
+    matcher: 'matchesValue(a, "b")',
+    status: "live",
+    mode: "live",
+    ruleCount: 2,
+    ...patch,
+  });
+
+  it("counts each tab", () => {
+    expect(
+      profileTabCounts([
+        f({}),
+        f({ status: "not-deployed", ruleCount: 0 }),
+        f({ mode: "observe" }),
+      ]),
+    ).toEqual({ all: 3, attention: 1, live: 2, observe: 1, empty: 1 });
+  });
+
+  it("names the most important problem first", () => {
+    expect(profileIssue(f({}))).toBeNull();
+    expect(profileIssue(f({ matcher: "" }))?.tone).toBe("critical");
+    expect(profileIssue(f({ status: "shadowed" }))?.tone).toBe("critical");
+    expect(
+      profileIssue(f({ status: "not-deployed", ruleCount: 0 }))?.text,
+    ).toMatch(/Not deployed/);
+    expect(profileIssue(f({ ruleCount: 0 }))?.text).toBe("No rules yet");
+    expect(profileIssue(f({ matcher: "true" }))?.text).toMatch(/every event/);
+  });
+});

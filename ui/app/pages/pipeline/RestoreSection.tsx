@@ -36,6 +36,7 @@ import {
   ROUTING_SCHEMA_ID,
 } from "../../lib/deploy/pipelineApi";
 import type { RoutingEntry } from "../../lib/deploy/routing";
+import { Notice } from "../../components/Notice";
 
 interface Props {
   /** Which object this card backs up and restores. */
@@ -176,12 +177,7 @@ export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
           </Button>
         </Flex>
 
-        {fileError && (
-          <Flex alignItems="center" gap={8}>
-            <CriticalIcon />
-            <Paragraph>{fileError}</Paragraph>
-          </Flex>
-        )}
+        {fileError && <Notice tone="critical">{fileError}</Notice>}
 
         {backup && (
           <Flex flexDirection="column" gap={8}>
@@ -232,6 +228,7 @@ export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
               {!confirming ? (
                 <Button
                   variant="accent"
+                  color="primary"
                   disabled={identical || writing}
                   onClick={() => setConfirming(true)}
                 >
@@ -241,6 +238,7 @@ export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
                 <>
                   <Button
                     variant="accent"
+                    color="primary"
                     disabled={writing}
                     onClick={() => void restore()}
                   >
