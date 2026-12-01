@@ -9,6 +9,9 @@ import { useEffect, useRef } from "react";
  */
 const EVENT = "sa-state-changed";
 
+/** Announced when what is deployed or routed in the tenant changed (not an App State key). */
+export const DEPLOYMENT_CHANGED_KEY = "severity-assistant.deployment";
+
 export function notifyStateChanged(key: string): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: key }));

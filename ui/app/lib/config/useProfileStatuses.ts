@@ -6,6 +6,7 @@ import type { ProfileStatusKey } from "../fleet/fleet";
 import { useSharedRegistry } from "./ProfileContext";
 import { DEFAULT_PROFILE_ID, listProfiles } from "./profiles";
 import { useRefetchOnStatePrefix } from "./stateEvents";
+import { usePendingProfiles } from "./usePendingProfiles";
 
 /**
  * Where each profile stands in the tenant (deployed, routed, live...), from two small settings
@@ -14,6 +15,7 @@ import { useRefetchOnStatePrefix } from "./stateEvents";
  */
 export function useProfileStatuses(): Map<string, ProfileStatusKey> {
   const { registry } = useSharedRegistry();
+  const pending = usePendingProfiles();
   const [live, setLive] = useState<{
     pipelines: Map<string, string>;
     routing: Parameters<typeof describeRouteStateFor>[0];
@@ -75,6 +77,11 @@ export function useProfileStatuses(): Map<string, ProfileStatusKey> {
         objectId,
         profile.matcher,
       ).state;
+      // Deployed and not shadowed, but the rules have changed since: say so instead of "live".
+      if ((state === "live" || state === "disabled") && pending.has(p.id)) {
+        out.set(p.id, "changes-pending");
+        continue;
+      }
       out.set(
         p.id,
         state === "live"
@@ -87,5 +94,5 @@ export function useProfileStatuses(): Map<string, ProfileStatusKey> {
       );
     }
     return out;
-  }, [registry, live]);
+  }, [registry, live, pending]);
 }

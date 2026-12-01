@@ -3,11 +3,7 @@
  * (updated for D19/D20)". Each function is pure and side-effect free.
  */
 
-import {
-  DefaultSeverity,
-  SecurityContextSetting,
-  WriteMode,
-} from "../types/registry";
+import { DefaultSeverity, SecurityContextSetting } from "../types/registry";
 import { RoleRegistry } from "../types/registry";
 import { Rule } from "../types/rule";
 import {
@@ -245,12 +241,8 @@ export function buildExceptionProcessor(
 
 export function buildFinalCombinerProcessor(
   defaultSeverity: DefaultSeverity,
-  writeMode: WriteMode = "live",
 ): Processor {
-  // Observe mode writes the severity the event WOULD get to a marker field and leaves
-  // event.severity alone, so nothing downstream changes while the effect is compared.
-  const target =
-    writeMode === "observe" ? "sa.proposed_severity" : "event.severity";
+  const target = "event.severity";
   // The severity is written as a NUMBER (long), not the string the rules carry internally: Davis
   // does not pass a string event.severity on to problems (measured: 69 app-processed events held
   // "4"-style strings, none of 155 problems had a severity). Everything before this step stays a
@@ -281,9 +273,7 @@ export function buildFinalCombinerProcessor(
   return dqlProcessor(
     "sevassist_apply_severity",
     withPrefix(
-      writeMode === "observe"
-        ? `OBSERVE ONLY: record in sa.proposed_severity what event.severity would be (last matching exception, otherwise the rule), without changing event.severity; events matching neither ${describeFallback(defaultSeverity)}`
-        : `write event.severity from the last matching exception, otherwise the rule; events matching neither ${describeFallback(defaultSeverity)}`,
+      `write event.severity from the last matching exception, otherwise the rule; events matching neither ${describeFallback(defaultSeverity)}`,
     ),
     "true",
     lines.join("\n| "),

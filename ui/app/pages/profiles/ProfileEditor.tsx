@@ -1,10 +1,9 @@
 import React from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
-import { Paragraph, Text } from "@dynatrace/strato-components/typography";
+import { Paragraph } from "@dynatrace/strato-components/typography";
 import { Select, TextInput } from "@dynatrace/strato-components/forms";
 
-import { ObserveWarning } from "../../components/ObserveWarning";
 import { MatcherField } from "../../components/MatcherField";
 import type { Profile } from "../../lib/types/registry";
 
@@ -20,27 +19,6 @@ export const ProfileEditor = ({ profile: p, onChange }: Props) => (
       value={p.routeMatcher}
       onChange={(value) => onChange({ routeMatcher: value })}
     />
-
-    <Flex flexDirection="column" gap={2} style={{ minWidth: 320 }}>
-      <Paragraph>What it does to events</Paragraph>
-      <Select
-        value={p.writeMode ?? "live"}
-        onChange={(value) => value && onChange({ writeMode: value })}
-      >
-        <Select.Content>
-          <Select.Option value="live">Live: set event.severity</Select.Option>
-          <Select.Option value="observe">
-            Observe: only record what it would set
-          </Select.Option>
-        </Select.Content>
-      </Select>
-      <Text>
-        Observe writes sa.proposed_severity and leaves event.severity alone, so
-        you can compare on the Results screen before anything real changes.
-        Publish again after switching.
-      </Text>
-      {p.writeMode === "observe" && <ObserveWarning />}
-    </Flex>
 
     <Flex flexDirection="column" gap={2} style={{ minWidth: 220 }}>
       <Paragraph>Events with no rule</Paragraph>

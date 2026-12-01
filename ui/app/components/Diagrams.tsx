@@ -217,7 +217,7 @@ export const InsidePipelineDiagram = () => {
         w={w}
         h={h}
         title="1. Rule"
-        sub={'"CPU Saturation is 3 Medium"'}
+        sub={'"CPU Saturation is 3 Minor"'}
       />
       <Box
         x={xs[1]}

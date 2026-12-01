@@ -20,6 +20,7 @@ import {
   ProfilesDiagram,
 } from "../components/Diagrams";
 import { Prose } from "../components/Prose";
+import { NavList, type NavListItem } from "../components/NavList";
 import { useRegistry } from "../lib/config/useRegistry";
 import { usableRoles } from "./rules/shared";
 
@@ -90,7 +91,7 @@ const FAQ: Faq[] = [
   {
     topic: "Going live and undoing",
     q: "What is the difference between saving, publishing and enabling the route?",
-    a: "Three separate steps, and only the last one changes what happens to events. Saving stores your rules and settings in the app. Publishing (on the Pipeline screen) writes the pipeline into your tenant, where it does nothing yet. Enabling its route makes events start flowing through it. Rule edits are stored when you confirm them; Settings and Profiles are drafts until you press Save in the bar that appears at the bottom. A banner at the top of every screen tells you which step is still outstanding.",
+    a: "Three separate steps, and only the last one changes what happens to events. Saving stores your rules and settings in the app. The Pipeline screen walks through the other two as numbered steps. Step 1, publishing, writes the pipeline into your tenant, where it does nothing yet; while the route is off it is a single click, and once the route is live it asks you to confirm, because events then change at once. Step 2, enabling its route, makes events start flowing through it. Step 3 points you to Validate. Rule edits are stored when you confirm them; Settings and Profiles are drafts until you press Save in the bar that appears at the bottom. The status chip in the strip above Rules, Pipeline and Validate says when you have changes that are not deployed; click it to go to Pipeline.",
   },
   {
     topic: "Concepts",
@@ -100,7 +101,7 @@ const FAQ: Faq[] = [
   {
     topic: "Going live and undoing",
     q: "Will problems pick up the severity I set on events?",
-    a: "A problem takes the severity of its most severe event, when it is created or updated. So only problems opened after the route goes live are affected; existing problems and severities already written to events are not changed, and cannot be unwritten. The app writes the severity as a number, the form Dynatrace Intelligence expects, and the event severities it writes are visible on the Results screen.",
+    a: "A problem takes the severity of its most severe event, when it is created or updated. So only problems opened after the route goes live are affected; existing problems and severities already written to events are not changed, and cannot be unwritten. Dynatrace shows only Critical, Major and Minor (1 to 3) as problem severities: Warning (4) and Informational (5) events appear in the event list and can join a problem, but do not raise one on their own, and a problem's severity only ever increases. The app writes the severity as a number, the form Dynatrace Intelligence expects, and the event severities it writes are visible on the Validate screen.",
   },
   {
     topic: "Going live and undoing",
@@ -111,6 +112,16 @@ const FAQ: Faq[] = [
     topic: "Concepts",
     q: "How do I configure an anomaly detector to use threshold monitoring?",
     a: 'In the detector\'s event template, put the metric value in the description after a fixed label with the {severity} placeholder, for example "Triggering Value: {severity}", and write a by-value rule with a pattern that reads the number after that label. Do not add computed fields to the query (such as max_cpu = arrayMax(...)) to get the number into the text: Dynatrace treats a changing value in the query result as a new timeseries and opens a new problem every time it changes. The {severity} value is the one that opened the alert and does not change if the alert escalates. Events that Dynatrace Intelligence writes itself, such as the failure rate of a service, update their description, so they work with no setup. The step-by-step example is in the section "Severity from a number" on this page, and the rule editor tests your pattern on a real description.',
+  },
+  {
+    topic: "Concepts",
+    q: "How do I create a rule or an exception?",
+    a: "On Rules choose + Add rule (or Add exception from a row's menu). A numbered flow asks what to match (an event name or an anomaly detector, and for an exception the label values), then the severity: fixed, or read from a number in the event description, which adds two steps to find the number (with a test on a real description) and to set the values. Each level you fill in gets a coloured chip in the Severity column. The name is optional and defaults to the target.",
+  },
+  {
+    topic: "Concepts",
+    q: "What do the severity levels mean?",
+    a: "They follow Dynatrace's standardized event severity: 1 Critical (complete outage, direct customer impact), 2 Major (significant degradation), 3 Minor (slowdown that affects the experience), 4 Warning (noticeable issue, no significant customer impact), 5 Informational. A problem takes the most severe level of its events and shows only Critical, Major and Minor; Warning and Informational events can join a problem but do not raise one on their own. A problem's severity only ever increases.",
   },
   {
     topic: "Concepts",
@@ -150,7 +161,7 @@ const FAQ: Faq[] = [
   {
     topic: "Going live and undoing",
     q: "How can I try rules without affecting real events?",
-    a: "Give a profile a narrow route matcher, for example one team's events, so only those events are touched while everyone else is unaffected. The simulated tile on the Results screen also estimates what your rules would do to the last two hours of events before the route is live, as a lower bound. If something goes wrong, disabling the route stops new events from being touched at once.",
+    a: "Give a profile a narrow route matcher, for example one team's events, so only those events are touched while everyone else is unaffected. The simulated tile on the Validate screen also estimates what your rules would do to the last two hours of events before the route is live, as a lower bound. If something goes wrong, disabling the route stops new events from being touched at once.",
   },
   {
     topic: "Checking the result",
@@ -160,7 +171,7 @@ const FAQ: Faq[] = [
   {
     topic: "Going live and undoing",
     q: "How do I undo a publish?",
-    a: "Disable the route on the Pipeline screen. That stops new events from being touched immediately. To remove a profile's pipeline and route from the tenant, use Uninstall at the bottom of the Pipeline screen (select the profile first). Tick the backup option before a write if you want a file to restore from.",
+    a: "Disable the route on the Pipeline screen. That stops new events from being touched immediately. To remove a profile's pipeline and route from the tenant, use Uninstall under Maintenance at the bottom of the Pipeline screen (select the profile first). After a publish, a button offers to download a backup of the pipeline that is now live, and you can tick the backup option before a write to save the previous one; both live under Backup / Restore too.",
   },
   {
     topic: "Reference: what the app builds",
@@ -217,22 +228,27 @@ const FAQ: Faq[] = [
   {
     topic: "Reference: what the app builds",
     q: "Which fields does it write on an event?",
-    a: "event.severity, plus sa.source (whether a rule, an exception, or nothing matched) and sa.original_severity (what the event arrived with) so the Results screen can show what changed.",
+    a: "event.severity, plus sa.source (whether a rule, an exception, or nothing matched) and sa.original_severity (what the event arrived with) so the Validate screen can show what changed.",
   },
   {
     topic: "Working with many profiles",
     q: "How do I find my way around when there are many profiles?",
-    a: "The Profiles tab has a filter bar (search, status, mode, who takes events, has rules) and pages of 10, with the main issue of each profile in its own column. The profile list on the left of Rules, Pipeline and Results has a search box, and the selector in the top strip shows your recent profiles first. Choose All profiles to see every profile at once: on Rules it is a read-only table of every rule you can filter by profile, kind, target, severity, label value or on/off, with Edit in <profile> on each row; on Results it covers all pipelines. Pipeline always works on one profile, so it asks you to choose.",
+    a: "The Profiles tab has a filter bar (search, status, who takes events, has rules) and pages of 10, with the main issue of each profile in its own column. The profile list on the left of Rules, Pipeline and Validate has a search box, and the selector in the top strip shows your recent profiles first. Choose All profiles to see every profile at once: on Rules it is a read-only table of every rule you can filter by profile, kind, target, severity, label value or on/off, with Edit in <profile> on each row; on Validate it covers all pipelines. Pipeline always works on one profile, so it asks you to choose.",
   },
   {
     topic: "Checking the result",
-    q: "How do I read the \"How severities change\" diagram on Results?",
+    q: 'How do I read the "How severities change" diagram on Validate?',
     a: "It follows events from the severity they arrived with, through what decided the new one (a rule, an exception, or no rule matched), to the severity they ended up with. The middle column says which kind of rule decided, not which individual rule, because the event does not record that. Use it to see how many events keep their severity and how many fall through to the profile's fallback.",
   },
   {
     topic: "Checking the result",
-    q: "Why do my Results numbers look small or empty?",
+    q: "Why do my Validate numbers look small or empty?",
     a: "Processed and Modified only count events that went through this app's pipeline, so they stay at zero until the route is live. Use the simulated tile to preview the effect of your rules before then.",
+  },
+  {
+    topic: "Limits and platform",
+    q: "What permissions do people need?",
+    a: "To use the app: permission to run apps (app-engine:apps:run), read and write the app's own state (state:app-states:read, :write, :delete), read events (storage:events:read and storage:buckets:read) and run the pattern analyzer (davis:analyzers:execute). To publish and route: settings:objects:read and settings:objects:write on the two OpenPipeline schemas for Dynatrace events (pipelines and routing), which edits routing for the whole tenant, so limit who has it. To see your anomaly detectors in the rule editor: settings:objects:read on builtin:davis.anomaly-detectors. Without that last one everything else works, but the detector picker is empty. The app itself does not need the OpenPipeline configuration API, the schema API or any lookup-table permission. To review the generated pipeline and route in Settings, add read-only settings:schemas:read and openpipeline:configurations:read; reviewing needs no write access, and the pipeline should be edited here, not there. The full policy is in the README.",
   },
   {
     topic: "Limits and platform",
@@ -260,11 +276,6 @@ const FAQ: Faq[] = [
     a: "Use Explain an event on the Rules screen: choose an event (or detector) and the label values it carries, and it shows which rule wins, which others matched or missed and why. It evaluates event names and labels only; threshold rules read a number from the event text, so it reports them as undecided rather than guessing. For events that already went through the pipeline, sa.source says whether a rule, an exception or nothing decided, and sa.original_severity is what the event arrived with.",
   },
   {
-    topic: "Going live and undoing",
-    q: "What is observe mode?",
-    a: "A per-profile setting. In observe mode the pipeline writes sa.proposed_severity, the severity it would set, and leaves event.severity alone, so you can compare on the Results screen before anything real changes. It is meant for a profile's first go-live. While it is on, the profile does not change event.severity at all, so rules that were already live stop applying: switch back to Live once you have compared. To try one new rule on real traffic, a profile with a narrow matcher for a slice of events is usually the better tool.",
-  },
-  {
     topic: "Maintenance and removal",
     q: "Can I back up my rules or move them to another tenant?",
     a: "Yes. Settings > Export and import rules saves your labels, profiles and rules as one JSON file on your computer. Import offers merge (keep what you have, add what is missing) or replace, shows a preview and refuses a file with invalid rules. Importing only writes the app's own state: nothing is published until you publish. This is different from the pipeline backup on the Pipeline screen, which holds compiled output and cannot be turned back into rules.",
@@ -277,7 +288,7 @@ const FAQ: Faq[] = [
   {
     topic: "Limits and platform",
     q: "Does the app cost anything to run?",
-    a: "Using it consumes Dynatrace query capacity: it runs queries on events when you open it, and queries are billed by data scanned. The rule screens and the label fill rates look at the last two hours; the Results screen looks at 24 hours by default (a few GB on a busy tenant) and offers other windows. Opening Results less often, or choosing a shorter window, is the lever.",
+    a: "Using it consumes Dynatrace query capacity: it runs queries on events when you open it, and queries are billed by data scanned. The rule screens and the label fill rates look at the last two hours; the Validate screen looks at 24 hours by default (a few GB on a busy tenant) and offers other windows. Opening Validate less often, or choosing a shorter window, is the lever.",
   },
 ];
 
@@ -307,6 +318,7 @@ const STEP_TEXT: Record<number, string> = {
 
 const TOPIC_ORDER = [
   "Concepts",
+  "Working with many profiles",
   "Going live and undoing",
   "Checking the result",
   "Maintenance and removal",
@@ -400,7 +412,7 @@ event.description: |
   CPU is above the threshold of {threshold}.
   Triggering Value: {severity}`;
 
-const DETECTOR_PATTERN = `DATA 'Triggering Value: 'DOUBLE:sa_v`;
+const DETECTOR_PATTERN = `DATA 'Triggering Value: 'INT:sa_v`;
 
 const DETECTOR_CHECK = `fetch dt.davis.events, from: -1h
 | filter matchesPhrase(event.name, "CPU alert")
@@ -408,21 +420,27 @@ const DETECTOR_CHECK = `fetch dt.davis.events, from: -1h
 | sort timestamp desc
 | limit 10`;
 
+type HelpSection = "overview" | "value-rules" | "questions" | "limits";
+
+const HELP_SECTIONS: NavListItem<HelpSection>[] = [
+  { id: "overview", label: "Overview" },
+  { id: "value-rules", label: "Severity from a number" },
+  { id: "questions", label: "Questions" },
+  { id: "limits", label: "Limits" },
+];
+
 /** Why the app exists, how an event flows through it, and the questions users are likely to ask. */
 export const GettingStarted = () => {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const openSection = params.get("open");
-  React.useEffect(() => {
-    if (openSection !== "value-rules") return;
-    document
-      .getElementById("value-rules-anchor")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [openSection]);
+  // A link such as /help?open=value-rules opens that topic directly.
+  const [section, setSection] = React.useState<HelpSection>(
+    params.get("open") === "value-rules" ? "value-rules" : "overview",
+  );
   return (
-    <Flex flexDirection="column" padding={32} gap={40}>
-      <Flex flexDirection="column" gap={12}>
-        <Heading level={2}>Help</Heading>
+    <Flex flexDirection="column" padding={24} gap={16}>
+      <Flex flexDirection="column" gap={8}>
+        <Heading level={3}>Help</Heading>
         <Prose>
           Severity Assistant decides how severe each event is from rules you
           write in business terms, and generates and manages the pipeline and
@@ -430,228 +448,238 @@ export const GettingStarted = () => {
         </Prose>
       </Flex>
 
-      <InitialSetup />
+      <Flex gap={32} flexWrap="wrap" alignItems="flex-start">
+        <div style={{ flex: "0 0 220px" }}>
+          <NavList
+            label="Help topics"
+            items={HELP_SECTIONS}
+            selected={section}
+            onSelect={setSection}
+          />
+        </div>
+        <Flex
+          flexDirection="column"
+          gap={32}
+          style={{ flex: "1 1 520px", minWidth: 0 }}
+        >
+          {section === "overview" && (
+            <>
+              <InitialSetup />
+              <Flex flexDirection="column" gap={16}>
+                <Heading level={4}>How it works, in three diagrams</Heading>
 
-      <Accordion>
-        <Accordion.Section id="how-it-works">
-          <Accordion.SectionLabel>
-            How it works, in three diagrams
-          </Accordion.SectionLabel>
-          <Accordion.SectionContent>
-            <Flex flexDirection="column" gap={32}>
-              <Figure
-                title="The journey of an event"
-                caption="An event is raised, a route decides which pipeline sees it, the pipeline applies your rules, and the event is stored with a severity. The problem then takes the most severe of its events, and a workflow can act on that."
-              >
-                <JourneyDiagram />
-              </Figure>
-
-              <Figure
-                title="What your rules become"
-                caption="Inside the pipeline there are only three ideas. A rule gives an event or detector one severity for everyone. Exceptions override it for particular labels, in the order you set. The last step writes the result."
-              >
-                <InsidePipelineDiagram />
-              </Figure>
-
-              <Figure
-                title="One team, its own rules"
-                caption="Each profile has its own route, matched in order, so a team can have its own severities without touching anyone else. An event goes to the first route that matches it; the rest is left as it was."
-              >
-                <ProfilesDiagram />
-              </Figure>
-            </Flex>
-          </Accordion.SectionContent>
-        </Accordion.Section>
-      </Accordion>
-
-      <Flex flexDirection="column" gap={16}>
-        <Heading level={3}>Four steps</Heading>
-        <Flex gap={16} flexWrap="wrap">
-          {STEPS.map((step) => (
-            <Surface key={step.path} padding={24} style={{ flex: "1 1 220px" }}>
-              <Flex
-                flexDirection="column"
-                gap={12}
-                style={{ height: "100%" }}
-                justifyContent="space-between"
-              >
-                <Flex flexDirection="column" gap={8}>
-                  <Strong>
-                    {step.n}. {step.title}
-                  </Strong>
-                  <Text>{STEP_TEXT[step.n]}</Text>
-                </Flex>
-                <Flex>
-                  <Button
-                    variant="emphasized"
-                    onClick={() => navigate(step.path)}
+                <Flex flexDirection="column" gap={32}>
+                  <Figure
+                    title="The journey of an event"
+                    caption="An event is raised, a route decides which pipeline sees it, the pipeline applies your rules, and the event is stored with a severity. The problem then takes the most severe of its events, and a workflow can act on that."
                   >
-                    Open
-                  </Button>
+                    <JourneyDiagram />
+                  </Figure>
+
+                  <Figure
+                    title="What your rules become"
+                    caption="Inside the pipeline there are only three ideas. A rule gives an event or detector one severity for everyone. Exceptions override it for particular labels, in the order you set. The last step writes the result."
+                  >
+                    <InsidePipelineDiagram />
+                  </Figure>
+
+                  <Figure
+                    title="One team, its own rules"
+                    caption="Each profile has its own route, matched in order, so a team can have its own severities without touching anyone else. An event goes to the first route that matches it; the rest is left as it was."
+                  >
+                    <ProfilesDiagram />
+                  </Figure>
                 </Flex>
               </Flex>
-            </Surface>
-          ))}
-        </Flex>
-      </Flex>
+              <Flex flexDirection="column" gap={16}>
+                <Heading level={3}>Four steps</Heading>
+                <Flex gap={16} flexWrap="wrap">
+                  {STEPS.map((step) => (
+                    <Surface
+                      key={step.path}
+                      padding={24}
+                      style={{ flex: "1 1 220px" }}
+                    >
+                      <Flex
+                        flexDirection="column"
+                        gap={12}
+                        style={{ height: "100%" }}
+                        justifyContent="space-between"
+                      >
+                        <Flex flexDirection="column" gap={8}>
+                          <Strong>
+                            {step.n}. {step.title}
+                          </Strong>
+                          <Text>{STEP_TEXT[step.n]}</Text>
+                        </Flex>
+                        <Flex>
+                          <Button
+                            variant="emphasized"
+                            onClick={() => navigate(step.path)}
+                          >
+                            Open
+                          </Button>
+                        </Flex>
+                      </Flex>
+                    </Surface>
+                  ))}
+                </Flex>
+              </Flex>
+            </>
+          )}
+          {section === "value-rules" && (
+            <div id="value-rules-anchor">
+              <Flex flexDirection="column" gap={16}>
+                <Heading level={4}>
+                  Severity from a number: set up your own detector first
+                </Heading>
 
-      <div id="value-rules-anchor">
-        <Accordion
-          defaultExpanded={
-            openSection === "value-rules" ? "value-rules" : undefined
-          }
-        >
-          <Accordion.Section id="value-rules">
-            <Accordion.SectionLabel>
-              Severity from a number: set up your own detector first
-            </Accordion.SectionLabel>
-            <Accordion.SectionContent>
+                <Flex flexDirection="column" gap={16}>
+                  <Prose>
+                    <Paragraph>
+                      A rule can read a number from the event description.
+                      Events that Dynatrace Intelligence writes itself, such as
+                      the failure rate of a service, update their description as
+                      the problem develops, so a rule follows them with no
+                      setup.
+                      <Strong> Your own anomaly detector</Strong> (a custom
+                      alert) needs a few settings, and one thing to avoid.
+                    </Paragraph>
+                  </Prose>
+
+                  <Heading level={4}>What to avoid</Heading>
+                  <Prose>
+                    <Paragraph>
+                      Do not add fields to the detector&apos;s query to get the
+                      number into the text, such as{" "}
+                      <Code>fieldsAdd max_cpu = arrayMax(cpu_usage)</Code>. It
+                      works, but a changing value in the query result counts as
+                      a new timeseries, so Dynatrace opens a new alert, and with
+                      it a new problem, every time the value changes. On a test
+                      tenant a detector that evaluated every minute opened a
+                      problem per minute. Dynatrace&apos;s{" "}
+                      <ExternalLink href="https://docs.dynatrace.com/docs/dynatrace-intelligence/anomaly-detection/anomaly-detection-app/anomaly-detection-dql-best-practice">
+                        DQL best practices
+                      </ExternalLink>{" "}
+                      for custom alerts say the same: keep dimensions stable.
+                    </Paragraph>
+                  </Prose>
+
+                  <Heading level={4}>1. Query: keep it plain</Heading>
+                  <Prose>
+                    <Paragraph>
+                      Group by the fields your labels use (tier, business unit
+                      and so on) and nothing computed.
+                    </Paragraph>
+                  </Prose>
+                  <CodeSnippet language="dql">{DETECTOR_QUERY}</CodeSnippet>
+
+                  <Heading level={4}>2. Alert condition</Heading>
+                  <Prose>
+                    <Paragraph>
+                      Use a static threshold on the series, for example{" "}
+                      <Code>ABOVE 90</Code>. It only decides when the detector
+                      raises an event; the rules in this app decide its severity
+                      from the number.
+                    </Paragraph>
+                  </Prose>
+
+                  <Heading level={4}>
+                    3. Event template: the {"{severity}"} placeholder
+                  </Heading>
+                  <Prose>
+                    <Paragraph>
+                      In the detector&apos;s event properties, put the value in
+                      the description after a fixed label, using the{" "}
+                      <Code>{"{severity}"}</Code> placeholder. It holds the
+                      metric value that opened the alert.
+                    </Paragraph>
+                  </Prose>
+                  <CodeSnippet language="yaml">{DETECTOR_TEMPLATE}</CodeSnippet>
+                  <Prose>
+                    <Paragraph>
+                      <Strong>It does not follow an escalation.</Strong> The
+                      text keeps the value from the moment the alert opened,
+                      even if the metric climbs later, so a rule sees how bad it
+                      was at the start. If you need the severity to follow an
+                      escalation of a custom alert, use one detector per level
+                      (a second one with the higher threshold) and give each its
+                      own rule.
+                    </Paragraph>
+                    <Paragraph>
+                      Events of type <Code>CUSTOM_ALERT</Code> are not merged
+                      into existing problems by default. With one event per
+                      alert that usually does not matter; if you still see
+                      several problems for one condition, add the event property{" "}
+                      <Code>dt.davis.is_merging_allowed</Code> with the value{" "}
+                      <Code>true</Code>.
+                    </Paragraph>
+                  </Prose>
+
+                  <Heading level={4}>4. Rule in this app</Heading>
+                  <Prose>
+                    <Paragraph>
+                      Add a rule for the detector, choose &quot;severity by
+                      value&quot;, and use a pattern that starts at the label:
+                    </Paragraph>
+                  </Prose>
+                  <CodeSnippet language="log">{DETECTOR_PATTERN}</CodeSnippet>
+                  <Prose>
+                    <Paragraph>
+                      Then set the bounds, for example 95, 90 and 80 for
+                      Critical, Major and Minor. Per-team thresholds are
+                      exceptions with label conditions on the same rule. The
+                      editor tests the pattern on a real description (&quot;Use
+                      the latest event&quot;) and does not let you save one that
+                      reads nothing.
+                    </Paragraph>
+                  </Prose>
+
+                  <Heading level={4}>5. Check it</Heading>
+                  <Prose>
+                    <Paragraph>
+                      After the detector has fired, look at its events: there
+                      should be one event per host while the condition lasts,
+                      and the description should hold a real number.
+                    </Paragraph>
+                  </Prose>
+                  <CodeSnippet language="dql">{DETECTOR_CHECK}</CodeSnippet>
+                </Flex>
+              </Flex>
+            </div>
+          )}
+          {section === "questions" && <Questions />}
+          {section === "limits" && (
+            <Flex flexDirection="column" gap={16}>
+              <Heading level={4}>Reference: limits</Heading>
+
               <Flex flexDirection="column" gap={16}>
                 <Prose>
                   <Paragraph>
-                    A rule can read a number from the event description. Events
-                    that Dynatrace Intelligence writes itself, such as the
-                    failure rate of a service, update their description as the
-                    problem develops, so a rule follows them with no setup.
-                    <Strong> Your own anomaly detector</Strong> (a custom alert)
-                    needs a few settings, and one thing to avoid.
+                    Worth reading before you build a large rule set. Rules are
+                    effectively unlimited because they share one lookup table;
+                    exceptions cost one processor each, so they are the number
+                    to watch.
                   </Paragraph>
                 </Prose>
-
-                <Heading level={4}>What to avoid</Heading>
-                <Prose>
-                  <Paragraph>
-                    Do not add fields to the detector&apos;s query to get the
-                    number into the text, such as{" "}
-                    <Code>fieldsAdd max_cpu = arrayMax(cpu_usage)</Code>. It
-                    works, but a changing value in the query result counts as a
-                    new timeseries, so Dynatrace opens a new alert, and with it
-                    a new problem, every time the value changes. On a test
-                    tenant a detector that evaluated every minute opened a
-                    problem per minute. Dynatrace&apos;s{" "}
-                    <ExternalLink href="https://docs.dynatrace.com/docs/dynatrace-intelligence/anomaly-detection/anomaly-detection-app/anomaly-detection-dql-best-practice">
-                      DQL best practices
-                    </ExternalLink>{" "}
-                    for custom alerts say the same: keep dimensions stable.
-                  </Paragraph>
-                </Prose>
-
-                <Heading level={4}>1. Query: keep it plain</Heading>
-                <Prose>
-                  <Paragraph>
-                    Group by the fields your labels use (tier, business unit and
-                    so on) and nothing computed.
-                  </Paragraph>
-                </Prose>
-                <CodeSnippet language="dql">{DETECTOR_QUERY}</CodeSnippet>
-
-                <Heading level={4}>2. Alert condition</Heading>
-                <Prose>
-                  <Paragraph>
-                    Use a static threshold on the series, for example{" "}
-                    <Code>ABOVE 90</Code>. It only decides when the detector
-                    raises an event; the rules in this app decide its severity
-                    from the number.
-                  </Paragraph>
-                </Prose>
-
-                <Heading level={4}>
-                  3. Event template: the {"{severity}"} placeholder
-                </Heading>
-                <Prose>
-                  <Paragraph>
-                    In the detector&apos;s event properties, put the value in
-                    the description after a fixed label, using the{" "}
-                    <Code>{"{severity}"}</Code> placeholder. It holds the metric
-                    value that opened the alert.
-                  </Paragraph>
-                </Prose>
-                <CodeSnippet language="yaml">{DETECTOR_TEMPLATE}</CodeSnippet>
-                <Prose>
-                  <Paragraph>
-                    <Strong>It does not follow an escalation.</Strong> The text
-                    keeps the value from the moment the alert opened, even if
-                    the metric climbs later, so a rule sees how bad it was at
-                    the start. If you need the severity to follow an escalation
-                    of a custom alert, use one detector per level (a second one
-                    with the higher threshold) and give each its own rule.
-                  </Paragraph>
-                  <Paragraph>
-                    Events of type <Code>CUSTOM_ALERT</Code> are not merged into
-                    existing problems by default. With one event per alert that
-                    usually does not matter; if you still see several problems
-                    for one condition, add the event property{" "}
-                    <Code>dt.davis.is_merging_allowed</Code> with the value{" "}
-                    <Code>true</Code>.
-                  </Paragraph>
-                </Prose>
-
-                <Heading level={4}>4. Rule in this app</Heading>
-                <Prose>
-                  <Paragraph>
-                    Add a rule for the detector, choose &quot;severity by
-                    value&quot;, and use a pattern that starts at the label:
-                  </Paragraph>
-                </Prose>
-                <CodeSnippet language="log">{DETECTOR_PATTERN}</CodeSnippet>
-                <Prose>
-                  <Paragraph>
-                    Then set the bounds, for example 95, 90 and 80 for Critical,
-                    High and Medium. Per-team thresholds are exceptions with
-                    label conditions on the same rule. The editor tests the
-                    pattern on a real description (&quot;Use the latest
-                    event&quot;) and does not let you save one that reads
-                    nothing.
-                  </Paragraph>
-                </Prose>
-
-                <Heading level={4}>5. Check it</Heading>
-                <Prose>
-                  <Paragraph>
-                    After the detector has fired, look at its events: there
-                    should be one event per host while the condition lasts, and
-                    the description should hold a real number.
-                  </Paragraph>
-                </Prose>
-                <CodeSnippet language="dql">{DETECTOR_CHECK}</CodeSnippet>
-              </Flex>
-            </Accordion.SectionContent>
-          </Accordion.Section>
-        </Accordion>
-      </div>
-
-      <Accordion>
-        <Accordion.Section id="limits">
-          <Accordion.SectionLabel>Reference: limits</Accordion.SectionLabel>
-          <Accordion.SectionContent>
-            <Flex flexDirection="column" gap={16}>
-              <Prose>
-                <Paragraph>
-                  Worth reading before you build a large rule set. Rules are
-                  effectively unlimited because they share one lookup table;
-                  exceptions cost one processor each, so they are the number to
-                  watch.
-                </Paragraph>
-              </Prose>
-              <Flex flexDirection="column" gap={8}>
-                {LIMITS.map((row) => (
-                  <Surface key={row.what} padding={16}>
-                    <Flex flexDirection="column" gap={4}>
-                      <Flex gap={12} alignItems="baseline" flexWrap="wrap">
-                        <Strong>{row.what}</Strong>
-                        <Text>{row.limit}</Text>
+                <Flex flexDirection="column" gap={8}>
+                  {LIMITS.map((row) => (
+                    <Surface key={row.what} padding={16}>
+                      <Flex flexDirection="column" gap={4}>
+                        <Flex gap={12} alignItems="baseline" flexWrap="wrap">
+                          <Strong>{row.what}</Strong>
+                          <Text>{row.limit}</Text>
+                        </Flex>
+                        <Text style={{ maxWidth: 760 }}>{row.note}</Text>
                       </Flex>
-                      <Text style={{ maxWidth: 760 }}>{row.note}</Text>
-                    </Flex>
-                  </Surface>
-                ))}
+                    </Surface>
+                  ))}
+                </Flex>
               </Flex>
             </Flex>
-          </Accordion.SectionContent>
-        </Accordion.Section>
-      </Accordion>
-
-      <Questions />
+          )}
+        </Flex>
+      </Flex>
     </Flex>
   );
 };

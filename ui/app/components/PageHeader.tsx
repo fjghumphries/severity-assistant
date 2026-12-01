@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import { Heading, Strong, Text } from "@dynatrace/strato-components/typography";
+import { HelpTip } from "./HelpTip";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Chip } from "@dynatrace/strato-components/content";
 
@@ -18,22 +19,31 @@ export interface PageAction {
 
 interface Props {
   title: string;
-  /** One line: what this screen is for. */
+  /** What this screen is for: shown behind an info icon next to the title, so it stays out of the way. */
   subtitle?: React.ReactNode;
   /** Status beside the title, for this page's own state (e.g. "Up to date"). */
   chips?: StepState[];
-  /** The single thing to do next from here. */
+  /** An action for this screen (not navigation: the tabs do that). */
   action?: PageAction;
   /** Shown under the subtitle when something needs attention first. */
   note?: React.ReactNode;
+  /** A small "back" control in the title row (e.g. from one profile to All profiles). */
+  back?: PageAction;
 }
 
 /** A page's title, what it is for, its status, and the one next action. The step navigation lives
  * in the side rail, so this no longer repeats it. */
-export const PageHeader = ({ title, subtitle, chips, action, note }: Props) => {
+export const PageHeader = ({
+  title,
+  subtitle,
+  chips,
+  action,
+  note,
+  back,
+}: Props) => {
   const navigate = useNavigate();
   return (
-    <Flex flexDirection="column" gap={8}>
+    <Flex flexDirection="column" gap={4}>
       <Flex
         justifyContent="space-between"
         alignItems="center"
@@ -41,17 +51,26 @@ export const PageHeader = ({ title, subtitle, chips, action, note }: Props) => {
         flexWrap="wrap"
       >
         <Flex alignItems="center" gap={12} flexWrap="wrap">
-          <Heading level={2}>{title}</Heading>
+          {back && (
+            <Button
+              variant="default"
+              onClick={() => back.onClick?.()}
+              aria-label={back.label}
+            >
+              &larr; {back.label}
+            </Button>
+          )}
+          <Heading level={3}>{title}</Heading>
           {chips?.map((c, i) => (
             <Chip key={i} color={c.tone} size="condensed">
               {c.label}
             </Chip>
           ))}
+          {subtitle && <HelpTip label="About">{subtitle}</HelpTip>}
         </Flex>
         {action && (
           <Button
-            variant="accent"
-            color="primary"
+            variant="default"
             disabled={action.disabled}
             onClick={() =>
               action.onClick
@@ -63,7 +82,6 @@ export const PageHeader = ({ title, subtitle, chips, action, note }: Props) => {
           </Button>
         )}
       </Flex>
-      {subtitle && <Text style={{ maxWidth: PROSE_WIDTH }}>{subtitle}</Text>}
       {note && (
         <Text style={{ maxWidth: PROSE_WIDTH }}>
           <Strong>{note}</Strong>

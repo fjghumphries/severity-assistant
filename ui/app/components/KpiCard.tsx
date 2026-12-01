@@ -1,7 +1,7 @@
 import React from "react";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
-import { Text } from "@dynatrace/strato-components/typography";
+import { Heading, Text } from "@dynatrace/strato-components/typography";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 
 import type { StatTone } from "./StatTile";
@@ -54,7 +54,7 @@ export const KpiCard = ({
       }}
     >
       <Surface
-        padding={16}
+        padding={12}
         elevation={active ? "raised" : "flat"}
         style={{ height: "100%" }}
       >
@@ -69,16 +69,9 @@ export const KpiCard = ({
           >
             {label}
           </Text>
-          <Text
-            textStyle="base-emphasized"
-            style={{
-              fontSize: 32,
-              lineHeight: "40px",
-              color: TONE_COLOR[tone],
-            }}
-          >
+          <Heading level={3} style={{ color: TONE_COLOR[tone] }}>
             {value}
-          </Text>
+          </Heading>
           {detail && <Text textStyle="small">{detail}</Text>}
         </Flex>
       </Surface>

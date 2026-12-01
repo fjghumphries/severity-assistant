@@ -4,7 +4,7 @@ import { useDql } from "@dynatrace-sdk/react-hooks";
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
 import { Heading, Strong, Text } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
-import { Select } from "@dynatrace/strato-components/forms";
+import { Select, ToggleButtonGroup } from "@dynatrace/strato-components/forms";
 import { ProgressCircle } from "@dynatrace/strato-components/content";
 import {
   CategoricalBarChart,
@@ -31,7 +31,6 @@ import {
   DetectorRow,
   dimensionsWithLabels,
   Dimension,
-  effectiveSeverity,
   eventNames,
   FILTER_DIMENSIONS,
   filterOptions,
@@ -87,7 +86,8 @@ const detectorColumns: DataTableColumnDef<DetectorRow>[] = [
   { id: "unmatched", header: "No rule matched", accessor: "unmatched" },
 ];
 
-const SEVERITY_SERIES = (r: MonitorRow) => severityText(effectiveSeverity(r));
+const SEVERITY_SERIES = (r: MonitorRow) =>
+  severityText(r["event.severity"] ?? null);
 const CLASS_SERIES = (r: MonitorRow) =>
   ({
     modified: "Modified by the app",
@@ -227,13 +227,14 @@ export const Results = () => {
   const truncated = allRows.length >= MONITOR_ROW_LIMIT;
 
   return (
-    <Flex flexDirection="column" padding={32} gap={32}>
+    <Flex flexDirection="column" padding={24} gap={16}>
       <Flex flexDirection="column" gap={8}>
         <PageHeader
-          title="Results"
+          title="Validate"
           subtitle={
             <>
-              events and what the severity pipeline did to them.
+              What happened to recent events, and what the severity pipeline did
+              to them.
               {scannedGb &&
                 ` This view scanned ${scannedGb} GB; a wider window scans proportionally more.`}
             </>
@@ -247,16 +248,20 @@ export const Results = () => {
               tone: t.processed > 0 ? "success" : "neutral",
             },
           ]}
-          action={{ label: "Back to Pipeline", to: "/pipeline" }}
         />
         <Flex justifyContent="flex-end">
           <Flex alignItems="center" gap={8}>
-            <Select value={scope} onChange={(v) => v && setScope(v)}>
-              <Select.Content>
-                <Select.Option value="profile">This profile</Select.Option>
-                <Select.Option value="all">All pipelines</Select.Option>
-              </Select.Content>
-            </Select>
+            <ToggleButtonGroup
+              value={scope}
+              onChange={(v) => v && setScope(v as typeof scope)}
+            >
+              <ToggleButtonGroup.Item value="profile">
+                This profile
+              </ToggleButtonGroup.Item>
+              <ToggleButtonGroup.Item value="all">
+                All pipelines
+              </ToggleButtonGroup.Item>
+            </ToggleButtonGroup>
             <Select value={window} onChange={(v) => v && setWindow(v)}>
               <Select.Content>
                 {DISCOVERY_WINDOWS.map((w) => (
@@ -397,13 +402,9 @@ export const Results = () => {
               onClick={t.processed > 0 ? () => setOpen("processed") : undefined}
             />
             <KpiCard
-              label={t.observed > 0 ? "Would be modified" : "Modified"}
+              label="Modified"
               value={t.modified.toLocaleString()}
-              detail={
-                t.observed > 0
-                  ? "observe mode: nothing changed yet"
-                  : "severity changed by the app"
-              }
+              detail="severity changed by the app"
               tone={t.modified > 0 ? "warn" : "neutral"}
               onClick={t.modified > 0 ? () => setOpen("modified") : undefined}
             />
@@ -425,15 +426,6 @@ export const Results = () => {
               />
             )}
           </Flex>
-
-          {t.observed > 0 && (
-            <Text>
-              {t.observed} events went through a pipeline in observe mode: their
-              severity was recorded in sa.proposed_severity but not changed.
-              Charts and splits below show the severity they would have. Switch
-              the team to live mode and publish to apply it.
-            </Text>
-          )}
 
           <Flex gap={16} flexWrap="wrap">
             <Surface padding={24} style={{ flex: 1, minWidth: 420 }}>

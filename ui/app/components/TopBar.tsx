@@ -1,4 +1,5 @@
 import React from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import { Text, TextEllipsis } from "@dynatrace/strato-components/typography";
@@ -25,6 +26,10 @@ export const TopBar = () => {
   const { registry } = useEffectiveRegistry();
   const matcher = registry?.routeMatcher.trim();
   const { deploy } = useFlowStatus();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // The chip is also the way to the Pipeline screen when something is waiting to be deployed.
+  const goToPipeline = deploy?.pending && pathname !== "/pipeline";
   const color = allProfiles
     ? { accent: Colors.Border.Neutral.Default }
     : profileColor(
@@ -82,11 +87,23 @@ export const TopBar = () => {
                   {profileId === "default" ? "Settings" : "Profiles"}
                 </Chip>
               )}
-              {deploy && (
-                <Chip color={deploy.tone} size="condensed">
-                  {deploy.label}
-                </Chip>
-              )}
+              {deploy &&
+                (goToPipeline ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/pipeline")}
+                    title="Review and deploy on the Pipeline screen"
+                    style={{ all: "unset", cursor: "pointer" }}
+                  >
+                    <Chip color={deploy.tone} size="condensed">
+                      {deploy.label} &rarr;
+                    </Chip>
+                  </button>
+                ) : (
+                  <Chip color={deploy.tone} size="condensed">
+                    {deploy.label}
+                  </Chip>
+                ))}
             </Flex>
           </>
         )}

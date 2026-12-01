@@ -19,13 +19,15 @@ import {
 } from "@dynatrace/strato-components/content";
 import { Modal } from "@dynatrace/strato-components/overlays";
 import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
-import { CriticalIcon } from "@dynatrace/strato-icons";
+import { CriticalIcon, PlusIcon } from "@dynatrace/strato-icons";
 
 import { useProfiles, useSharedRegistry } from "../lib/config/ProfileContext";
 import { DEFAULT_PROFILE_ID, removedProfileIds } from "../lib/config/profiles";
 import { deleteProfileRules } from "../lib/config/profileCleanup";
+import { useRefetchOnStatePrefix } from "../lib/config/stateEvents";
 import { useRuleCount } from "../lib/config/useRuleCount";
 import { useAllRules } from "../lib/config/useAllRules";
+import { usePendingProfiles } from "../lib/config/usePendingProfiles";
 import {
   filterProfiles,
   hasProfileFilters,
@@ -84,7 +86,6 @@ interface Row {
   pipelineCustomId: string;
   active: boolean;
   unsaved: boolean;
-  mode: "observe" | "live";
 }
 
 /** A row with what the filters and the status column need. */
@@ -105,6 +106,7 @@ const STATUS_TONE: Record<
   deployed: "success",
   live: "success",
   outdated: "warning",
+  "changes-pending": "warning",
   shadowed: "critical",
   "not-routed": "neutral",
 };
@@ -244,7 +246,7 @@ export const Profiles = () => {
     if (draft === null && registry) setDraft(registry.profiles ?? []);
   }, [registry, draft]);
 
-  // "+ New profile..." in the top bar lands here and opens the wizard.
+  // A navigation state with addProfile (kept for links into this screen) opens the wizard.
   const [wizardOpen, setWizardOpen] = useState(false);
   const addRequest = (location.state as { addProfile?: number } | null)
     ?.addProfile;
@@ -270,6 +272,8 @@ export const Profiles = () => {
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
+  // Publishing, routing or removing a pipeline elsewhere in the app changes these statuses.
+  useRefetchOnStatePrefix("severity-assistant.", loadStatus);
 
   const stored = useMemo(() => registry?.profiles ?? [], [registry]);
   const dirty =
@@ -333,10 +337,6 @@ export const Profiles = () => {
         pipelineCustomId: registry.pipelineCustomId,
         active: profileId === DEFAULT_PROFILE_ID,
         unsaved: false,
-        mode:
-          registry.writeMode === "observe"
-            ? ("observe" as const)
-            : ("live" as const),
       },
       ...draft.map((p) => ({
         id: p.id,
@@ -346,8 +346,6 @@ export const Profiles = () => {
         pipelineCustomId: p.pipelineCustomId,
         active: profileId === p.id,
         unsaved: !storedIds.has(p.id),
-        mode:
-          p.writeMode === "observe" ? ("observe" as const) : ("live" as const),
       })),
     ];
   }, [registry, draft, stored, profileId]);
@@ -360,6 +358,7 @@ export const Profiles = () => {
   };
 
   const { data: allRules } = useAllRules(registry);
+  const pendingProfiles = usePendingProfiles();
   const [filters, setFilters] = useState<ProfileFilters>(NO_PROFILE_FILTERS);
 
   const statusKeyOf = useCallback(
@@ -368,6 +367,12 @@ export const Profiles = () => {
       if (!status.pipelines.has(row.pipelineCustomId)) return "not-deployed";
       const route = routeStateOf(row.pipelineCustomId, savedMatcherOf(row));
       if (route === null) return "deployed";
+      // Deployed, but the rules have changed since: the route state alone would say all is well.
+      if (
+        pendingProfiles.has(row.id) &&
+        (route === "live" || route === "disabled")
+      )
+        return "changes-pending";
       return route === "live"
         ? "live"
         : route === "outdated"
@@ -376,7 +381,7 @@ export const Profiles = () => {
             ? "shadowed"
             : "not-routed";
     },
-    [status, routeStateOf, savedMatcherOf],
+    [status, routeStateOf, savedMatcherOf, pendingProfiles],
   );
 
   const fleetRows: FleetRow[] = useMemo(
@@ -475,11 +480,6 @@ export const Profiles = () => {
               <Chip color={STATUS_TONE[rowData.status]} size="condensed">
                 {PROFILE_STATUS_LABEL[rowData.status]}
               </Chip>
-              {rowData.mode === "observe" && (
-                <Chip color="primary" size="condensed">
-                  Observe
-                </Chip>
-              )}
             </Flex>
           ),
       },
@@ -542,7 +542,7 @@ export const Profiles = () => {
 
   if (isLoading || draft === null || !registry) {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
+      <Flex flexDirection="column" padding={24} gap={16}>
         <Heading level={2}>Profiles</Heading>
         {isError ? (
           <Notice tone="critical">{error ?? "Could not load settings."}</Notice>
@@ -604,7 +604,7 @@ export const Profiles = () => {
   const pendingRemovals = removedProfileIds(stored, draft).length;
 
   return (
-    <Flex flexDirection="column" padding={32} gap={32}>
+    <Flex flexDirection="column" padding={24} gap={16}>
       <PageHeader
         title="Profiles"
         subtitle={
@@ -635,7 +635,6 @@ export const Profiles = () => {
             </HelpTip>
           </>
         }
-        action={{ label: "Go to Rules", to: "/rules" }}
       />
 
       <Flex justifyContent="flex-end">
@@ -644,7 +643,10 @@ export const Profiles = () => {
           color="primary"
           onClick={() => setWizardOpen(true)}
         >
-          + New profile
+          <Button.Prefix>
+            <PlusIcon />
+          </Button.Prefix>
+          New profile
         </Button>
       </Flex>
 
@@ -659,11 +661,6 @@ export const Profiles = () => {
           value={kpis.live}
           detail={`of ${kpis.profiles} profile${kpis.profiles === 1 ? "" : "s"}`}
           tone={kpis.live > 0 ? "good" : "neutral"}
-        />
-        <KpiCard
-          label="Observe"
-          value={kpis.observe}
-          detail="writing a proposed severity only"
         />
         <KpiCard
           label="Needs attention"
@@ -695,7 +692,6 @@ export const Profiles = () => {
             count: tabCounts.attention,
           },
           { value: "live", label: "Live", count: tabCounts.live },
-          { value: "observe", label: "Observe", count: tabCounts.observe },
           { value: "empty", label: "No rules", count: tabCounts.empty },
         ]}
       />
@@ -705,7 +701,6 @@ export const Profiles = () => {
           setFilters({
             query: readText(v, "query"),
             statuses: readStrings(v, "statuses"),
-            modes: readStrings(v, "modes"),
             breadth: readStrings(v, "breadth"),
             contents: readStrings(v, "contents"),
           })
@@ -721,15 +716,12 @@ export const Profiles = () => {
               "deployed",
               "live",
               "outdated",
+              "changes-pending",
               "shadowed",
               "not-routed",
             ] as ProfileStatusKey[]
           ).map((k) => ({ value: k, label: PROFILE_STATUS_LABEL[k] })),
         )}
-        {selectFilterItem("modes", "Mode", [
-          { value: "live", label: "Live" },
-          { value: "observe", label: "Observe" },
-        ])}
         {selectFilterItem("breadth", "Takes", [
           { value: "every", label: "Every event" },
           { value: "narrow", label: "A subset" },

@@ -4,6 +4,7 @@ import { Flex } from "@dynatrace/strato-components/layouts";
 import { Text } from "@dynatrace/strato-components/typography";
 import { SearchInput } from "@dynatrace/strato-components/forms";
 import { HealthIndicator } from "@dynatrace/strato-components/content";
+import { CheckmarkIcon } from "@dynatrace/strato-icons";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 
 import { useAllProfilesScope, useProfiles } from "../lib/config/ProfileContext";
@@ -23,7 +24,31 @@ const DOT: Record<
   "not-routed": "neutral",
   "not-deployed": "warning",
   outdated: "warning",
+  "changes-pending": "warning",
   shadowed: "critical",
+};
+
+/** The mark beside a profile: a green tick only when it is live, Strato's own warning and critical
+ * icons where something needs attention, and a plain neutral dot for everything quiet (deployed but
+ * not routed, still loading). Tick versus dot differ in shape, not just colour. */
+const StatusMark = ({ status }: { status: ProfileStatusKey }) => {
+  const label = PROFILE_STATUS_LABEL[status];
+  if (status === "live")
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        style={{ display: "inline-flex", color: Colors.Text.Success.Default }}
+      >
+        <CheckmarkIcon />
+      </span>
+    );
+  if (DOT[status] === "warning" || DOT[status] === "critical")
+    return (
+      <HealthIndicator status={DOT[status]} visual="icon" aria-label={label} />
+    );
+  return <HealthIndicator status="neutral" aria-label={label} />;
 };
 
 const Row = ({
@@ -100,10 +125,7 @@ export const ProfileList = () => {
             >
               <Flex alignItems="center" justifyContent="space-between" gap={8}>
                 <Text style={{ minWidth: 0 }}>{p.name}</Text>
-                <HealthIndicator
-                  status={DOT[status]}
-                  aria-label={PROFILE_STATUS_LABEL[status]}
-                />
+                <StatusMark status={status} />
               </Flex>
             </Row>
           );

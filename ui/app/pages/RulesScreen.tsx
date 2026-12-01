@@ -2,7 +2,6 @@ import React, { useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
-import { Button } from "@dynatrace/strato-components/buttons";
 
 import {
   useAllProfilesScope,
@@ -36,15 +35,11 @@ export const RulesScreen = () => {
 
   return (
     <Flex flexDirection="column">
-      {profiles.length > 1 && (
-        <Flex paddingX={32} paddingTop={24}>
-          <Button variant="default" onClick={() => setAllProfiles(true)}>
-            &larr; All profiles
-          </Button>
-        </Flex>
-      )}
       {/* Remounted when the profile changes: Rules holds local edit state. */}
-      <Rules key={profileId} />
+      <Rules
+        key={profileId}
+        onShowAll={profiles.length > 1 ? () => setAllProfiles(true) : undefined}
+      />
     </Flex>
   );
 };

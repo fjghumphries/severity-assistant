@@ -32,9 +32,10 @@ generates the pipeline from them:
   an ordinary OpenPipeline pipeline you can open and read: every processor has a plain-language
   description. Changes are shown as a diff before anything is written, and processors the app does not
   own are left alone.
-- **Safe to undo.** The route stays off until you enable it, an observe mode records what the app would
-  set without changing `event.severity`, backups to your computer are optional, and uninstalling removes
+- **Safe to undo.** The route stays off until you enable it, a narrow matcher limits it to the events you choose, backups to your computer are optional, and uninstalling removes
   only what the app created. Other teams' routes are never edited.
+- **Standard severities.** Levels follow Dynatrace's standardized event severity: 1 Critical, 2 Major,
+  3 Minor, 4 Warning, 5 Informational. Problems show only 1 to 3, and a problem's severity never decreases.
 - **Verifiable.** Every event the app touches records what decided its severity (`sa.source`) and what it
   arrived with (`sa.original_severity`), and "Explain this event" shows which severity applies and why.
 
@@ -79,11 +80,10 @@ you can skip and run again from Help. Then four steps:
    when none matches. A rule can read a number from `event.description` and give a severity at each
    value, and an exception can use different bounds for a tier or business unit. **Explain an event**
    shows which severity applies for a given event and label values, and why.
-3. **Pipeline.** The app compiles the rules into an OpenPipeline pipeline for Dynatrace events, shows a
-   diff against what is live, publishes it, and manages the route. A profile can be set to **Observe**
-   for its first go-live: it records `sa.proposed_severity` and leaves `event.severity` alone.
-4. **Results.** The Results screen shows which severities events actually received, or would receive in
-   observe mode, and a diagram of how severities change: from what events arrived with, through what
+3. **Pipeline.** Three numbered steps: publish (the app compiles the rules into an OpenPipeline pipeline for
+   Dynatrace events, shows a diff against what is live and writes it), route (events start using it), and
+   check the result. Backup, restore and uninstall sit under Maintenance.
+4. **Validate.** The Validate screen shows which severities events actually received, and a diagram of how severities change: from what events arrived with, through what
    decided, to what they ended up with.
 
 Rules and the label mapping live in the app's own state, not in a Grail lookup table. The pipeline is a
@@ -115,7 +115,7 @@ The Help page has a step-by-step example, and the rule editor tests your pattern
 - **One pipeline and one route per profile**, named `Severity Assistant: <profile> ...` so they are
   recognisable. Processors the app does not own, in those pipelines or others, are never edited.
 - **Fields written on events it touches:** `event.severity`, plus `sa.source` (what decided it),
-  `sa.original_severity` (what it arrived with), `sa.proposed_severity` (observe mode only) and
+  `sa.original_severity` (what it arrived with) and
   `sa.unmatched` (if you choose to flag unmatched events). Its working fields are discarded before storage.
 - **Stored in the app, not in the tenant's data:** the label mapping, profiles and rules, in App State.
   No Grail lookup tables are created.
@@ -128,28 +128,57 @@ The Help page has a step-by-step example, and the rule editor tests your pattern
 > enabled, changes `event.severity` on events. Severities already written to Grail cannot be un-written.
 
 **You need** a Dynatrace SaaS tenant with Grail and OpenPipeline for events, permission to install
-apps, and for the people using the app, access matching the scopes it requests:
+apps (`app-engine:apps:install`), and for the people using the app, permission to run apps
+(`app-engine:apps:run`, part of the standard user policy) plus access matching the scopes the app
+requests. The app asks for exactly these eight, and uses nothing else:
 
 | Scope | Used for |
 |---|---|
-| `storage:events:read`, `storage:buckets:read` | Event history, discovery and the Results screen |
-| `settings:objects:read`, `settings:objects:write` | Reading and writing the OpenPipeline pipeline and route |
-| `state:app-states:read`, `:write`, `:delete` | Storing the label mapping and rules |
+| `storage:events:read`, `storage:buckets:read` | Event history, discovery and the Validate screen (queries on `dt.davis.events`) |
+| `settings:objects:read` | Reading the app's pipeline and route, and the list of your anomaly detectors (`builtin:davis.anomaly-detectors`) |
+| `settings:objects:write` | Creating, updating and removing the app's pipeline and its route entry |
+| `state:app-states:read`, `:write`, `:delete` | Storing the label mapping, profiles and rules |
 | `davis:analyzers:execute` | Suggesting threshold patterns from real event descriptions |
 
-Publishing edits routing for the whole tenant, so limit who can write the two settings schemas. An example
-IAM policy (adjust to your own conventions):
+The app itself does not use the OpenPipeline configuration API, the schema API or any Grail lookup table,
+so `openpipeline:configurations:*`, `settings:schemas:read`, `davis:analyzers:read` and `storage:files:*`
+are not needed to run it. People will usually also want to **review the generated pipeline and route in
+Settings** (the header has links to both), and those pages need read access, so the policy below adds
+read-only grants for that.
+
+Publishing edits routing for the whole tenant, so limit who can write the two OpenPipeline settings
+schemas. Reading the anomaly-detector schema is separate and read-only. The policy for someone who
+publishes, with the Settings review grants marked:
 
 ```
+// The app: write and read its own pipeline and route
 ALLOW settings:objects:read, settings:objects:write
   WHERE settings:schemaId IN ("builtin:openpipeline.davis.events.pipelines",
                               "builtin:openpipeline.davis.events.routing");
+
+// The app: list your anomaly detectors (read only)
+ALLOW settings:objects:read
+  WHERE settings:schemaId = "builtin:davis.anomaly-detectors";
+
+// The app: its own state, events and the pattern analyzer
 ALLOW state:app-states:read, state:app-states:write, state:app-states:delete;
-ALLOW storage:events:read, storage:buckets:read, davis:analyzers:execute;
+ALLOW storage:events:read, storage:buckets:read;
+ALLOW davis:analyzers:execute;
+
+// Reviewing the pipeline and route in Settings (read only; the app does not use these)
+ALLOW settings:schemas:read;
+ALLOW openpipeline:configurations:read;
 ```
 
+People who only look (no publishing) can use the same policy with `settings:objects:write` removed from the
+first statement and `state:app-states:write` and `:delete` removed. Leave out the detector statement and
+the app still works, but its detector picker is empty and rules on a detector show an id instead of a name.
+Whether a given Settings page needs the last two lines can differ between tenants and releases, so test
+review with a non-admin user. Read access is enough to review; edit the pipeline in this app, not in
+Settings, so the next publish does not overwrite it.
+
 **Cost.** Using the app consumes query capacity: it queries events when you open it. The rule
-screens and label fill rates look at the last two hours; the Results screen looks at 24 hours by default
+screens and label fill rates look at the last two hours; the Validate screen looks at 24 hours by default
 (a few GB scanned on a busy tenant) and offers other windows.
 
 The app id is `my.severity.assistant`.
@@ -200,7 +229,7 @@ Use a non-production tenant and a narrow test profile.
    carrying `sa.optin = true`, so it touches nothing until you change it. Do not choose "All events"
    for a test: the app's route goes first and would take every event in the tenant.
 3. **Add a rule for the event and an exception on a label**, review the diff, publish, and enable the
-   route. Check the outcome with **Explain an event**, the **Results** screen, or this query:
+   route. Check the outcome with **Explain an event**, the **Validate** screen, or this query:
 
    ```
    fetch dt.davis.events, from:-24h
@@ -210,8 +239,7 @@ Use a non-production tenant and a narrow test profile.
    | sort events desc
    ```
 
-A profile in **Observe** mode records what it would set and leaves `event.severity` alone. When you
-are done, uninstall the test profile's pipeline on the **Pipeline** screen and remove the profile on the **Profiles** screen (or use **Settings > Remove and reset** to start over). Questions and feedback are
+When you are done, uninstall the test profile's pipeline on the **Pipeline** screen and remove the profile on the **Profiles** screen (or use **Settings > Remove and reset** to start over). Questions and feedback are
 welcome as issues on this repository.
 
 ## Known limitations

@@ -71,7 +71,7 @@ export function labelBefore(literal: string): string {
 /**
  * Turns one extracted pattern into threshold patterns, one per number it can read. Each is short and
  * anchored on the label before the number, so it does not depend on the rest of the description:
- * `DATA 'Triggering Value: 'DOUBLE:sa_v`. A numeric capture keeps its type (LONG becomes INT). If the
+ * `DATA 'Triggering Value: 'DOUBLE:sa_v`. Every numeric capture is read as INT (a whole number: DPL stops at the decimal point, so 75.18 reads as 75). If the
  * pattern has no numeric capture, every captured value with a label is offered as a flagged guess (INT
  * reads the digits and stops at a percent sign). A pattern with nothing to read gives [].
  */
@@ -90,9 +90,8 @@ export function toThresholdPatterns(
     if (t.kind !== "capture" || !NUMERIC.has(t.type)) return;
     const label = labelled(i);
     if (label === null) return;
-    const type = t.type === "LONG" ? "INT" : t.type;
     out.push({
-      pattern: `DATA '${label}'${type}:sa_v`,
+      pattern: `DATA '${label}'INT:sa_v`,
       label,
       approximated: false,
     });
@@ -107,13 +106,6 @@ export function toThresholdPatterns(
     out.push({ pattern: `DATA '${label}'INT:sa_v`, label, approximated: true });
   });
   return out;
-}
-
-/** A guessed `INT` becomes `DOUBLE` when the sample number has decimals, so it is not cut at the point. */
-export function refineGuess(pattern: string, reads: string | null): string {
-  return reads !== null && /[.,]/.test(reads)
-    ? pattern.replace(/INT:sa_v$/, "DOUBLE:sa_v")
-    : pattern;
 }
 
 /** The number a label is followed by in a sample description, and the text around it. */
@@ -181,9 +173,7 @@ export async function fetchPatternSuggestions(
     const sample = o.sampleMatches?.[0] ?? "";
     for (const rewritten of toThresholdPatterns(expression)) {
       const read = readSample(sample, rewritten.label);
-      const pattern = rewritten.approximated
-        ? refineGuess(rewritten.pattern, read.reads)
-        : rewritten.pattern;
+      const pattern = rewritten.pattern;
       if (seen.has(pattern)) continue;
       seen.add(pattern);
       suggestions.push({

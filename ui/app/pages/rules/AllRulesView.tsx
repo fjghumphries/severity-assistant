@@ -170,7 +170,7 @@ export const AllRulesView = ({
 
   if (isLoading || !registry || data === null) {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
+      <Flex flexDirection="column" padding={24} gap={16}>
         <Heading level={2}>Rules</Heading>
         {isError ? (
           <Notice tone="critical">{error ?? "Could not load settings."}</Notice>
@@ -187,7 +187,7 @@ export const AllRulesView = ({
   const exceptions = rows.filter((r) => r.kind === "exception").length;
 
   return (
-    <Flex flexDirection="column" padding={32} gap={32}>
+    <Flex flexDirection="column" padding={24} gap={16}>
       <PageHeader
         title="Rules"
         subtitle="Every rule and exception across all profiles, to compare and search. To change one, edit it in its profile."
@@ -197,7 +197,6 @@ export const AllRulesView = ({
             tone: rows.length > 0 ? "success" : "warning",
           },
         ]}
-        action={{ label: "Go to Profiles", to: "/profiles" }}
       />
 
       {failed.length > 0 && (

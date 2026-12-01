@@ -34,9 +34,16 @@ export const DeployBanner = () => {
     enabledRules,
   });
   if (!step) return null;
+  // On the profile screens the strip above already shows this, as a chip that leads to Pipeline.
+  const stripCoversIt =
+    (pathname.startsWith("/rules") || pathname.startsWith("/results")) &&
+    (deploy?.kind === "pending" ||
+      deploy?.kind === "not-deployed" ||
+      deploy?.kind === "errors");
+  if (stripCoversIt) return null;
 
   return (
-    <Flex paddingX={32} paddingTop={16}>
+    <Flex paddingX={24} paddingTop={16}>
       <Notice
         tone={step.tone}
         title={step.title}

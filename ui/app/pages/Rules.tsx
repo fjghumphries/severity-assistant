@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef } from "react";
 
-import { Container, Flex } from "@dynatrace/strato-components/layouts";
+import { Flex } from "@dynatrace/strato-components/layouts";
 import {
   Heading,
   Paragraph,
+  Strong,
   Text,
 } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
@@ -11,7 +12,6 @@ import { ProgressCircle } from "@dynatrace/strato-components/content";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 
 import { PageHeader } from "../components/PageHeader";
-import { StatTile } from "../components/StatTile";
 import { useRules, useSaveRules } from "../lib/config/useRules";
 import { useRegistry } from "../lib/config/useRegistry";
 import { useDiscovery } from "../lib/queries/useDiscovery";
@@ -34,7 +34,7 @@ import { useDetectorNameLookup } from "./rules/shared";
  * Step 2 of the flow: the summary tiles show what is configured and how much of the recent event
  * traffic the rules touch, and the banner points at Step 3 (Pipeline) where they take effect.
  */
-export const Rules = () => {
+export const Rules = ({ onShowAll }: { onShowAll?: () => void }) => {
   const {
     rules,
     isLoading: rulesLoading,
@@ -48,7 +48,6 @@ export const Rules = () => {
     isLoading: registryLoading,
     isError: registryError,
   } = useRegistry();
-  const [explainOpen, setExplainOpen] = useState(false);
   const loadedOnce = useRef(false);
   if (!rulesLoading && !registryLoading) loadedOnce.current = true;
   const { rows: discoveryRows } = useDiscovery("2h");
@@ -69,7 +68,7 @@ export const Rules = () => {
   }, [rules]);
 
   // Event-level estimate over the last 2 hours; detector and threshold rules cannot be evaluated
-  // from the discovery rows, so the figure is a lower bound (the Results tab says the same).
+  // from the discovery rows, so the figure is a lower bound (the Validate tab says the same).
   const coverage = useMemo(() => {
     if (!registry || discoveryRows.length === 0) return null;
     const sim = simulate(discoveryRows, rules, registry);
@@ -97,7 +96,7 @@ export const Rules = () => {
   // (open rows, search text) on every move, toggle and delete.
   if ((rulesLoading || registryLoading) && !loadedOnce.current) {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
+      <Flex flexDirection="column" padding={24} gap={16}>
         <Heading level={2}>Rules</Heading>
         <Flex alignItems="center" gap={8}>
           <ProgressCircle />
@@ -109,7 +108,7 @@ export const Rules = () => {
 
   if (rulesError || registryError || !registry) {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
+      <Flex flexDirection="column" padding={24} gap={16}>
         <Heading level={2}>Rules</Heading>
         <Flex alignItems="center" gap={8}>
           <CriticalIcon />
@@ -130,8 +129,11 @@ export const Rules = () => {
   }
 
   return (
-    <Flex flexDirection="column" padding={32} gap={32}>
+    <Flex flexDirection="column" padding={24} gap={16}>
       <PageHeader
+        back={
+          onShowAll ? { label: "All profiles", onClick: onShowAll } : undefined
+        }
         title="Rules"
         subtitle="Decide the severity each event gets: a rule per event, then exceptions where labels differ."
         chips={[
@@ -146,37 +148,21 @@ export const Rules = () => {
             ? "Start with a rule: pick the event that fires most often and give it a severity."
             : undefined
         }
-        action={
-          rules.length > 0
-            ? { label: "Go to Pipeline", to: "/pipeline" }
-            : undefined
-        }
       />
 
-      {/* The tab titles already carry the default and exception counts, so only what they do not
-          say is shown here: coverage of recent events, and anything switched off. */}
+      {/* One quiet line instead of a row of tiles: what the rules cover, and anything switched off. */}
       {coverage?.estimable && (
-        <Flex gap={12} flexWrap="wrap">
-          <StatTile
-            label="Recent events covered by a rule"
-            value={`${coverage.percent}%`}
-            tone={
-              coverage.percent >= 90
-                ? "good"
-                : coverage.percent >= 50
-                  ? "warn"
-                  : "bad"
-            }
-          />
-          <StatTile
-            label="Event names with no rule"
-            value={coverage.uncovered}
-            tone={coverage.uncovered > 0 ? "warn" : "good"}
-          />
-          {counts.disabled > 0 && (
-            <StatTile label="Rules switched off" value={counts.disabled} />
-          )}
-        </Flex>
+        <Text>
+          <Strong>{coverage.percent}%</Strong> of recent events are covered by a
+          rule
+          {coverage.uncovered > 0
+            ? `; ${coverage.uncovered} event name${coverage.uncovered === 1 ? "" : "s"} with no rule`
+            : ""}
+          {counts.disabled > 0
+            ? `; ${counts.disabled} rule${counts.disabled === 1 ? "" : "s"} switched off`
+            : ""}
+          .
+        </Text>
       )}
       {coverage && !coverage.estimable && rules.length > 0 && (
         <Text>
@@ -185,40 +171,13 @@ export const Rules = () => {
         </Text>
       )}
 
-      <Container padding={24}>
-        <Flex flexDirection="column" gap={16}>
-          <Flex
-            justifyContent="space-between"
-            alignItems="center"
-            gap={12}
-            flexWrap="wrap"
-          >
-            <Flex flexDirection="column" gap={4}>
-              <Heading level={4}>Explain an event</Heading>
-              <Text>
-                Pick an event and its labels to see which rule decides its
-                severity, and why the others do not.
-              </Text>
-            </Flex>
-            <Button
-              variant="emphasized"
-              onClick={() => setExplainOpen((open) => !open)}
-              aria-expanded={explainOpen}
-            >
-              {explainOpen ? "Hide" : "Open"}
-            </Button>
-          </Flex>
-          {explainOpen && (
-            <ExplainPanel
-              rules={rules}
-              registry={registry}
-              eventCatalogue={eventCatalogue}
-              discoveryRows={discoveryRows}
-              detectors={detectors}
-            />
-          )}
-        </Flex>
-      </Container>
+      <ExplainPanel
+        rules={rules}
+        registry={registry}
+        eventCatalogue={eventCatalogue}
+        discoveryRows={discoveryRows}
+        detectors={detectors}
+      />
 
       <RulesTree
         rules={rules}

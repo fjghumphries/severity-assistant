@@ -1,8 +1,7 @@
 import React from "react";
 
-import { Flex, Surface } from "@dynatrace/strato-components/layouts";
+import { Flex } from "@dynatrace/strato-components/layouts";
 import {
-  Heading,
   Paragraph,
   Strong,
   Text,
@@ -81,6 +80,10 @@ interface Props {
   onCancel: () => void;
   onRefresh: () => void;
   message: { ok: boolean; text: string } | null;
+  /** True when the route is live: a write then changes real events at once, so it asks first. */
+  needsConfirm: boolean;
+  /** Set right after a successful publish: saves the pipeline that is now live as a backup file. */
+  onDownloadBackup?: () => void;
 }
 
 /** The Deploy step: a compact "what the button does" table, then the guarded action. */
@@ -92,9 +95,8 @@ export const DeployPanel = (p: Props) => {
   const stampsEverything =
     p.activeRules === 0 && p.registry.defaultSeverity.mode !== "leave";
   return (
-    <Surface padding={24}>
+    <>
       <Flex flexDirection="column" gap={12}>
-        <Heading level={3}>Publish changes</Heading>
         {stampsEverything && (
           <Notice tone="critical">
             <Strong>
@@ -124,7 +126,7 @@ export const DeployPanel = (p: Props) => {
                 whenever you like or leave it.
               </Paragraph>
             )}
-            <Row label="On confirm">
+            <Row label={p.needsConfirm ? "On confirm" : "On publish"}>
               {creating
                 ? `Creates ${p.registry.pipelineCustomId} with ${p.processorCount} processors`
                 : `Updates ${p.registry.pipelineCustomId} (${plan.added.length} processors added, ${plan.changed.length} changed, ${plan.removed.length} removed)`}
@@ -166,7 +168,13 @@ export const DeployPanel = (p: Props) => {
               disabled={plan.noChange || p.deploying}
               onClick={p.onStart}
             >
-              {creating ? "Create pipeline..." : "Publish changes..."}
+              {creating
+                ? p.needsConfirm
+                  ? "Create pipeline..."
+                  : "Create pipeline"
+                : p.needsConfirm
+                  ? "Publish changes..."
+                  : "Publish changes"}
             </Button>
           ) : (
             <>
@@ -200,9 +208,14 @@ export const DeployPanel = (p: Props) => {
           <Flex alignItems="center" gap={8}>
             {!p.message.ok && <CriticalIcon />}
             <Paragraph>{p.message.text}</Paragraph>
+            {p.message.ok && p.onDownloadBackup && (
+              <Button variant="default" onClick={p.onDownloadBackup}>
+                Download a backup of this published pipeline
+              </Button>
+            )}
           </Flex>
         )}
       </Flex>
-    </Surface>
+    </>
   );
 };

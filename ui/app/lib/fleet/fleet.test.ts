@@ -42,14 +42,13 @@ describe("profile filters", () => {
     name: "Alpha",
     matcher: 'matchesValue(primary_tags.bu, "a")',
     status: "live",
-    mode: "live",
     ruleCount: 3,
     ...patch,
   });
   const rows = [
     p({}),
     p({ name: "Beta", status: "not-deployed", ruleCount: 0 }),
-    p({ name: "Gamma", matcher: "true", mode: "observe" }),
+    p({ name: "Gamma", matcher: "true" }),
     p({ name: "Delta", matcher: "", ruleCount: null }),
   ];
 
@@ -72,7 +71,7 @@ describe("profile filters", () => {
     const f = { ...NO_PROFILE_FILTERS, statuses: ["live", "not-deployed"] };
     expect(filterProfiles(rows, f)).toHaveLength(4);
     expect(
-      filterProfiles(rows, { ...f, modes: ["observe"] }).map((r) => r.name),
+      filterProfiles(rows, { ...f, breadth: ["every"] }).map((r) => r.name),
     ).toEqual(["Gamma"]);
   });
 
@@ -175,15 +174,14 @@ describe("rule rows", () => {
 describe("KPIs", () => {
   it("counts what needs attention and what is empty", () => {
     const k = profileKpis([
-      { status: "live", mode: "live", ruleCount: 2 },
-      { status: "not-deployed", mode: "observe", ruleCount: 0 },
-      { status: "shadowed", mode: "live", ruleCount: null },
-      { status: "deployed", mode: "live", ruleCount: 1 },
+      { status: "live", ruleCount: 2 },
+      { status: "not-deployed", ruleCount: 0 },
+      { status: "shadowed", ruleCount: null },
+      { status: "deployed", ruleCount: 1 },
     ]);
     expect(k).toEqual({
       profiles: 4,
       live: 1,
-      observe: 1,
       attention: 2,
       empty: 1,
     });
@@ -233,7 +231,6 @@ describe("quick tabs and issues", () => {
     name: "P",
     matcher: 'matchesValue(a, "b")',
     status: "live",
-    mode: "live",
     ruleCount: 2,
     ...patch,
   });
@@ -243,9 +240,9 @@ describe("quick tabs and issues", () => {
       profileTabCounts([
         f({}),
         f({ status: "not-deployed", ruleCount: 0 }),
-        f({ mode: "observe" }),
+        f({ status: "deployed" }),
       ]),
-    ).toEqual({ all: 3, attention: 1, live: 2, observe: 1, empty: 1 });
+    ).toEqual({ all: 3, attention: 1, live: 1, empty: 1 });
   });
 
   it("names the most important problem first", () => {

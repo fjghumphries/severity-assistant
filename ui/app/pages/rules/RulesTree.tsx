@@ -7,6 +7,8 @@ import {
   Text,
 } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
+import { Menu } from "@dynatrace/strato-components/navigation";
+import { DeleteIcon, DotMenuIcon, PlusIcon } from "@dynatrace/strato-icons";
 import { Chip } from "@dynatrace/strato-components/content";
 import { Switch, TextInput } from "@dynatrace/strato-components/forms";
 import { Modal } from "@dynatrace/strato-components/overlays";
@@ -94,7 +96,7 @@ const ExceptionList = ({
           <Flex gap={4} alignItems="center" style={{ minWidth: 112 }}>
             <Text style={{ minWidth: 28 }}>#{i + 1}</Text>
             <Button
-              variant="emphasized"
+              variant="default"
               disabled={busy || i === 0}
               aria-label="Apply earlier"
               onClick={() => onMove(r, rules[i - 1])}
@@ -102,7 +104,7 @@ const ExceptionList = ({
               ▲
             </Button>
             <Button
-              variant="emphasized"
+              variant="default"
               disabled={busy || i === rules.length - 1}
               aria-label="Apply later"
               onClick={() => onMove(r, rules[i + 1])}
@@ -124,11 +126,7 @@ const ExceptionList = ({
             onChange={() => onToggle(r)}
           />
           <Flex gap={8}>
-            <Button
-              variant="emphasized"
-              disabled={busy}
-              onClick={() => onEdit(r)}
-            >
+            <Button variant="default" disabled={busy} onClick={() => onEdit(r)}>
               Edit
             </Button>
             <Button
@@ -317,7 +315,7 @@ export const RulesTree = ({
           <Flex gap={8} flexWrap="wrap">
             {def ? (
               <Button
-                variant="emphasized"
+                variant="default"
                 disabled={busy}
                 onClick={() => setEditor({ kind: "default", editing: def })}
               >
@@ -325,7 +323,7 @@ export const RulesTree = ({
               </Button>
             ) : (
               <Button
-                variant="emphasized"
+                variant="default"
                 disabled={busy}
                 onClick={() =>
                   setEditor({
@@ -338,29 +336,45 @@ export const RulesTree = ({
                 Set severity
               </Button>
             )}
-            <Button
-              variant="emphasized"
-              disabled={busy}
-              onClick={() =>
-                setEditor({
-                  kind: "exception",
-                  editing: null,
-                  target: targetOf(rowData.group),
-                })
-              }
-            >
-              + Exception
-            </Button>
-            {def && (
-              <Button
-                variant="emphasized"
-                color="critical"
-                disabled={busy}
-                onClick={() => setDeleting({ rule: def, label: rowData.name })}
-              >
-                Delete
-              </Button>
-            )}
+            <Menu>
+              <Menu.Trigger>
+                <Button variant="default" aria-label="More actions">
+                  <Button.Prefix>
+                    <DotMenuIcon />
+                  </Button.Prefix>
+                </Button>
+              </Menu.Trigger>
+              <Menu.Content>
+                <Menu.Item
+                  onSelect={() =>
+                    setEditor({
+                      kind: "exception",
+                      editing: null,
+                      target: targetOf(rowData.group),
+                    })
+                  }
+                  disabled={busy}
+                >
+                  <Menu.Prefix>
+                    <PlusIcon />
+                  </Menu.Prefix>
+                  Add exception
+                </Menu.Item>
+                {def && (
+                  <Menu.Item
+                    onSelect={() =>
+                      setDeleting({ rule: def, label: rowData.name })
+                    }
+                    disabled={busy}
+                  >
+                    <Menu.Prefix>
+                      <DeleteIcon />
+                    </Menu.Prefix>
+                    Delete rule
+                  </Menu.Item>
+                )}
+              </Menu.Content>
+            </Menu>
           </Flex>
         );
       },
@@ -368,7 +382,7 @@ export const RulesTree = ({
   ];
 
   return (
-    <Flex flexDirection="column" gap={24} padding={16}>
+    <Flex flexDirection="column" gap={16}>
       <Flex
         justifyContent="space-between"
         alignItems="center"
@@ -404,7 +418,7 @@ export const RulesTree = ({
             + Add rule
           </Button>
           <Button
-            variant="emphasized"
+            variant="default"
             disabled={busy}
             onClick={() => setEditor({ kind: "exception", editing: null })}
           >
@@ -427,10 +441,7 @@ export const RulesTree = ({
           {summary.exceptions === 1 ? "" : "s"}
         </Text>
         {summary.orphans > 0 && (
-          <Button
-            variant="emphasized"
-            onClick={() => setIssuesOnly(!issuesOnly)}
-          >
+          <Button variant="default" onClick={() => setIssuesOnly(!issuesOnly)}>
             {issuesOnly
               ? "Show everything"
               : `${summary.orphans} without a rule`}
@@ -518,6 +529,17 @@ export const RulesTree = ({
           detectorName={detectorName}
           persist={persist}
           onClose={() => setEditor(null)}
+          onSaved={(rule) => {
+            // Keep the target's row open after an exception is saved, so the new one is in view.
+            const key =
+              rule.detector_id !== null
+                ? `detector:${rule.detector_id}`
+                : rule.event_name !== null
+                  ? `event:${rule.event_name}`
+                  : null;
+            if (key !== null && isException(rule))
+              setExpandedRows((prev) => ({ ...prev, [key]: true }));
+          }}
         />
       )}
 
@@ -537,7 +559,7 @@ export const RulesTree = ({
               {busy ? "Deleting..." : "Delete"}
             </Button>
             <Button
-              variant="emphasized"
+              variant="default"
               disabled={busy}
               onClick={() => setDeleting(null)}
             >

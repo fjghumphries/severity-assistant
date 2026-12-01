@@ -19,7 +19,7 @@ export type PatternTestResult =
 /** The one thing every threshold pattern must do: capture the number into `sa_v`. */
 export function patternShapeProblem(pattern: string): string | null {
   if (!/:\s*sa_v\b/.test(pattern))
-    return "The pattern must capture the number as sa_v, for example INT:sa_v or DOUBLE:sa_v (as in DATA 'Value: 'DOUBLE:sa_v).";
+    return "The pattern must capture the number as sa_v, for example INT:sa_v (as in DATA 'Value: 'INT:sa_v). Use INT: a decimal such as 75.18 is read as 75.";
   return null;
 }
 

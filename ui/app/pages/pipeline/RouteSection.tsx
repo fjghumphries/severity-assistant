@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
   Code,
-  Heading,
   Paragraph,
   Strong,
 } from "@dynatrace/strato-components/typography";
@@ -141,7 +140,6 @@ export const RouteSection = ({
 
   return (
     <Flex flexDirection="column" gap={8}>
-      <Heading level={3}>Route</Heading>
       <Intro
         tip={
           <>

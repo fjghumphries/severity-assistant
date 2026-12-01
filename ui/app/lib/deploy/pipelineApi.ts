@@ -49,6 +49,32 @@ export async function readLivePipeline(
   };
 }
 
+/** The live pipeline of each given customId, from one read (absent = not deployed). Pipelines that
+ * cannot be read unambiguously are left out rather than guessed at. */
+export async function readLivePipelines(
+  customIds: string[],
+): Promise<Map<string, LivePipeline>> {
+  const result = await settingsObjectsClient.getSettingsObjects({
+    schemaIds: PIPELINES_SCHEMA_ID,
+    fields: "objectId,updateToken,value",
+    pageSize: 500,
+  });
+  const out = new Map<string, LivePipeline>();
+  for (const customId of customIds) {
+    const matches = result.items.filter((item) =>
+      isOurPipeline(item.value, customId),
+    );
+    const found = matches.length === 1 ? matches[0] : undefined;
+    if (found?.objectId && found.updateToken)
+      out.set(customId, {
+        objectId: found.objectId,
+        updateToken: found.updateToken,
+        value: found.value as LivePipelineValue,
+      });
+  }
+  return out;
+}
+
 /** customId -> objectId of every pipeline in the tenant: one call, for status overviews. */
 export async function readPipelineIndex(): Promise<Map<string, string>> {
   const result = await settingsObjectsClient.getSettingsObjects({

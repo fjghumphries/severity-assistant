@@ -49,14 +49,6 @@ describe("severityFlow", () => {
     );
   });
 
-  it("uses the proposed severity in observe mode", () => {
-    const f = severityFlow(
-      [row({ "sa.proposed_severity": "2", "event.severity": "5" })],
-      label,
-    );
-    expect(f.links.some((l) => l.target === "out:2")).toBe(true);
-  });
-
   it("keeps arrived and set severities as separate nodes", () => {
     const f = severityFlow([row({ "sa.original_severity": "3" })], label);
     expect(f.nodes.map((n) => n.id)).toEqual(["in:3", "by:default", "out:3"]);

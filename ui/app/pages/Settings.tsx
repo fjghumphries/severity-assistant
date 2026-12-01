@@ -23,11 +23,11 @@ import { useRegistry, useSaveRegistry } from "../lib/config/useRegistry";
 import { labelImpact, type ProfileRules } from "../lib/config/labelImpact";
 import { readAllRules } from "../lib/config/readAllRules";
 import { firstRunRegistry } from "../lib/config/firstRun";
-import { ObserveWarning } from "../components/ObserveWarning";
 import { MatcherField } from "../components/MatcherField";
 import { SaveBar } from "../components/SaveBar";
 import { HelpTip, Intro } from "../components/HelpTip";
 import { LabelsExplainer } from "../components/LabelsExplainer";
+import { NavList, type NavListItem } from "../components/NavList";
 import { DEBUG_ENABLED } from "../debug/flag"; // DEBUG-HOOK
 import { DebugPanel } from "../debug/DebugPanel"; // DEBUG-HOOK
 
@@ -51,10 +51,22 @@ function fillRateLabel(
     : `${(rate * 100).toFixed(0)}% of events in this window`;
 }
 
+type SettingsSection = "labels" | "default" | "transfer" | "reset" | "debug";
+
+/** The left pane: one section is shown at a time, as in the Settings app. */
+const SECTIONS: NavListItem<SettingsSection>[] = [
+  { id: "labels", label: "Label mapping" },
+  { id: "default", label: "Default profile" },
+  { id: "transfer", label: "Export and import" },
+  { id: "reset", label: "Remove and reset" },
+  { id: "debug", label: "Debug (test cycle)" }, // DEBUG-HOOK
+];
+
 export const Settings = () => {
   const { registry: saved, isLoading, isError, error, refetch } = useRegistry();
   const save = useSaveRegistry();
 
+  const [section, setSection] = useState<SettingsSection>("labels");
   const [draft, setDraft] = useState<RoleRegistry | null>(null);
   const [saveState, setSaveState] = useState<
     "idle" | "saving" | "saved" | "error"
@@ -97,8 +109,8 @@ export const Settings = () => {
 
   if (isLoading || draft === null) {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
-        <Heading level={2}>Settings</Heading>
+      <Flex flexDirection="column" padding={24} gap={16}>
+        <Heading level={3}>Settings</Heading>
         <Flex alignItems="center" gap={8}>
           <ProgressCircle />
           <Paragraph>Loading role registry...</Paragraph>
@@ -109,7 +121,7 @@ export const Settings = () => {
 
   if (isError) {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
+      <Flex flexDirection="column" padding={24} gap={16}>
         <Heading level={2}>Settings</Heading>
         <Flex alignItems="center" gap={8}>
           <CriticalIcon />
@@ -179,7 +191,7 @@ export const Settings = () => {
   const firstField = draft.roles[0]?.field.trim() || "primary_tags.team";
 
   return (
-    <Flex flexDirection="column" padding={32} gap={32}>
+    <Flex flexDirection="column" padding={24} gap={16}>
       <Heading level={2}>Settings</Heading>
       {saved && saved.roles.length === 0 && (
         <Surface padding={16}>
@@ -227,260 +239,320 @@ export const Settings = () => {
           </Flex>
         </Surface>
       )}
-      <Flex flexDirection="column" gap={8}>
-        <Heading level={3}>Label mapping</Heading>
-        <LabelsExplainer />
-        <Intro
-          tip={
-            <>
-              Labels are the business attributes your rules can match on, such
-              as a team, an application or an environment. Say which tenant
-              field or tag holds the value of each label; fill rate is computed
-              from the last 2 hours of events, so you can tell which fields are
-              actually populated. For example, mapping {l0} to{" "}
-              <Code>{firstField}</Code> lets a rule say &quot;{l0} =
-              &lt;value&gt;&quot; to match events carrying that value.
-            </>
-          }
-        >
-          Map each label to the tenant field that holds its value.
-        </Intro>
-        {draft.roles.map((role, i) => (
-          <Surface key={i} padding={20}>
-            <Flex flexDirection="column" gap={12}>
-              <Flex alignItems="flex-end" gap={12} flexFlow="wrap">
-                <Flex flexDirection="column" gap={2} style={{ minWidth: 160 }}>
-                  <Paragraph>Label</Paragraph>
-                  <TextInput
-                    value={role.label}
-                    onChange={(value) => updateRole(i, { label: value })}
-                  />
-                </Flex>
-                <Flex flexDirection="column" gap={2} style={{ minWidth: 220 }}>
-                  <Paragraph>Field or tag</Paragraph>
-                  <TextInput
-                    value={role.field}
-                    onChange={(value) => updateRole(i, { field: value })}
-                    placeholder="primary_tags.bu"
-                  />
-                </Flex>
-                <Flex flexDirection="column" gap={2}>
-                  <Paragraph>Fill rate</Paragraph>
-                  <Paragraph>{fillRateLabel(role.field, fill)}</Paragraph>
-                </Flex>
-              </Flex>
-
-              <Flex
-                alignItems="center"
-                justifyContent="space-between"
-                flexFlow="wrap"
-                gap={12}
-              >
-                <span />
-
-                <Flex alignItems="center" gap={12}>
-                  <Switch
-                    value={role.enabled}
-                    onChange={(checked) => updateRole(i, { enabled: checked })}
-                  >
-                    Enabled
-                  </Switch>
-                  <Button variant="emphasized" onClick={() => removeRole(i)}>
-                    Remove
-                  </Button>
-                </Flex>
-              </Flex>
-            </Flex>
-          </Surface>
-        ))}
-
-        <Button variant="emphasized" onClick={addCustomRole}>
-          + Add custom role
-        </Button>
-      </Flex>
-      <Flex flexDirection="column" gap={8}>
-        <Heading level={3}>Default profile settings</Heading>
-        <Paragraph>
-          These belong to the Default profile only: what it does when no rule
-          matches, its security context, route matcher and pipeline ID. Other
-          profiles keep their own on the Profiles tab. The label mapping above
-          is the one part of this page shared by every profile.
-        </Paragraph>
-        <Flex gap={16} flexFlow="wrap">
-          <Flex flexDirection="column" gap={2} style={{ minWidth: 320 }}>
-            <Paragraph>What it does to events</Paragraph>
-            <Select
-              value={draft.writeMode ?? "live"}
-              onChange={(value) =>
-                value && setDraft((d) => (d ? { ...d, writeMode: value } : d))
-              }
-            >
-              <Select.Content>
-                <Select.Option value="live">
-                  Live: set event.severity
-                </Select.Option>
-                <Select.Option value="observe">
-                  Observe: only record what it would set
-                </Select.Option>
-              </Select.Content>
-            </Select>
-            <Hint>
-              Observe writes sa.proposed_severity and leaves event.severity
-              alone, so you can compare on the Results screen before anything
-              real changes. Publish again after switching.
-            </Hint>
-            {draft.writeMode === "observe" && <ObserveWarning />}
-          </Flex>
-          <Flex flexDirection="column" gap={2} style={{ minWidth: 220 }}>
-            <Paragraph>Events with no rule</Paragraph>
-            <Select
-              value={draft.defaultSeverity.mode}
-              onChange={(value) =>
-                value &&
-                setDraft((d) =>
-                  d
-                    ? {
-                        ...d,
-                        defaultSeverity: {
-                          mode: value,
-                          value: d.defaultSeverity.value,
-                        },
-                      }
-                    : d,
-                )
-              }
-            >
-              <Select.Content>
-                <Select.Option value="leave">
-                  Leave severity untouched
-                </Select.Option>
-                <Select.Option value="set">
-                  Set a severity for them
-                </Select.Option>
-                <Select.Option value="flag">
-                  Set a severity and flag them
-                </Select.Option>
-              </Select.Content>
-            </Select>
-            <Hint>
-              What happens to an event that no rule covers. &quot;Leave
-              untouched&quot; (recommended) keeps whatever severity Dynatrace
-              Intelligence already assigned -- possibly none. &quot;Set a
-              severity&quot; always writes your chosen severity to those events.
-              &quot;Set a severity and flag&quot; does the same but also marks
-              the event so you can find every uncovered case later, e.g. in a
-              Notebook query.
-            </Hint>
-          </Flex>
-
-          {draft.defaultSeverity.mode !== "leave" && (
-            <Flex flexDirection="column" gap={2} style={{ minWidth: 120 }}>
-              <Paragraph>Severity for events with no rule (1-5)</Paragraph>
-              <TextInput
-                value={draft.defaultSeverity.value ?? ""}
-                onChange={(value) =>
-                  setDraft((d) =>
-                    d
-                      ? {
-                          ...d,
-                          defaultSeverity: { ...d.defaultSeverity, value },
-                        }
-                      : d,
-                  )
-                }
-              />
-              <Hint>1 = Critical ... 5 = Informational.</Hint>
-            </Flex>
-          )}
-
-          <Flex flexDirection="column" gap={2} style={{ minWidth: 220 }}>
-            <Paragraph>Security context (dt.security_context)</Paragraph>
-            <Select
-              value={draft.securityContext?.mode ?? "none"}
-              onChange={(value) =>
-                value &&
-                setDraft((d) =>
-                  d
-                    ? {
-                        ...d,
-                        securityContext: {
-                          mode: value,
-                          value: d.securityContext?.value,
-                        },
-                      }
-                    : d,
-                )
-              }
-            >
-              <Select.Content>
-                <Select.Option value="none">
-                  Do not set (leave as is)
-                </Select.Option>
-                <Select.Option value="field">
-                  Copy from an event field
-                </Select.Option>
-                <Select.Option value="constant">
-                  Set a fixed value
-                </Select.Option>
-              </Select.Content>
-            </Select>
-            <Hint>
-              Decides who can see these events, because IAM policies match on
-              it. Leave it off unless you know your policies: changing it can
-              hide events from people who see them today.
-            </Hint>
-          </Flex>
-
-          {draft.securityContext && draft.securityContext.mode !== "none" && (
-            <Flex flexDirection="column" gap={2} style={{ minWidth: 240 }}>
-              <Paragraph>
-                {draft.securityContext.mode === "field"
-                  ? "Event field"
-                  : "Value"}
-              </Paragraph>
-              <TextInput
-                value={draft.securityContext.value ?? ""}
-                placeholder={
-                  draft.securityContext.mode === "field"
-                    ? "primary_tags.bu"
-                    : "teamA"
-                }
-                onChange={(value) =>
-                  setDraft((d) =>
-                    d && d.securityContext
-                      ? {
-                          ...d,
-                          securityContext: { ...d.securityContext, value },
-                        }
-                      : d,
-                  )
-                }
-              />
-            </Flex>
-          )}
-
-          <MatcherField
-            value={draft.routeMatcher}
-            onChange={(value) =>
-              setDraft((d) => (d ? { ...d, routeMatcher: value } : d))
-            }
+      <Flex gap={32} flexWrap="wrap" alignItems="flex-start">
+        <div style={{ flex: "0 0 220px" }}>
+          <NavList
+            label="Settings sections"
+            items={SECTIONS}
+            selected={section}
+            onSelect={setSection}
           />
+        </div>
+        <Flex
+          flexDirection="column"
+          gap={16}
+          style={{ flex: "1 1 520px", minWidth: 0 }}
+        >
+          {section === "labels" && (
+            <>
+              <Heading level={4}>Label mapping</Heading>
+              <Flex flexDirection="column" gap={8}>
+                <LabelsExplainer />
+                <Intro
+                  tip={
+                    <>
+                      Labels are the business attributes your rules can match
+                      on, such as a team, an application or an environment. Say
+                      which tenant field or tag holds the value of each label;
+                      fill rate is computed from the last 2 hours of events, so
+                      you can tell which fields are actually populated. For
+                      example, mapping {l0} to <Code>{firstField}</Code> lets a
+                      rule say &quot;{l0} = &lt;value&gt;&quot; to match events
+                      carrying that value.
+                    </>
+                  }
+                >
+                  Map each label to the tenant field that holds its value.
+                </Intro>
+                {draft.roles.map((role, i) => (
+                  <Surface key={i} padding={20}>
+                    <Flex flexDirection="column" gap={12}>
+                      <Flex alignItems="flex-end" gap={12} flexFlow="wrap">
+                        <Flex
+                          flexDirection="column"
+                          gap={2}
+                          style={{ minWidth: 160 }}
+                        >
+                          <Paragraph>Label</Paragraph>
+                          <TextInput
+                            value={role.label}
+                            onChange={(value) =>
+                              updateRole(i, { label: value })
+                            }
+                          />
+                        </Flex>
+                        <Flex
+                          flexDirection="column"
+                          gap={2}
+                          style={{ minWidth: 220 }}
+                        >
+                          <Paragraph>Field or tag</Paragraph>
+                          <TextInput
+                            value={role.field}
+                            onChange={(value) =>
+                              updateRole(i, { field: value })
+                            }
+                            placeholder="primary_tags.bu"
+                          />
+                        </Flex>
+                        <Flex flexDirection="column" gap={2}>
+                          <Paragraph>Fill rate</Paragraph>
+                          <Paragraph>
+                            {fillRateLabel(role.field, fill)}
+                          </Paragraph>
+                        </Flex>
+                      </Flex>
 
-          <Flex flexDirection="column" gap={2} style={{ minWidth: 280 }}>
-            <Paragraph>Pipeline custom ID</Paragraph>
-            <TextInput
-              value={draft.pipelineCustomId}
-              onChange={(value) =>
-                setDraft((d) => (d ? { ...d, pipelineCustomId: value } : d))
-              }
-            />
-            <Hint>
-              The stable identifier for the OpenPipeline pipeline this app
-              generates and owns for the default profile. Leave this as is; for
-              a second, independent pipeline create a profile on the Profiles
-              tab.
-            </Hint>
-          </Flex>
+                      <Flex
+                        alignItems="center"
+                        justifyContent="space-between"
+                        flexFlow="wrap"
+                        gap={12}
+                      >
+                        <span />
+
+                        <Flex alignItems="center" gap={12}>
+                          <Switch
+                            value={role.enabled}
+                            onChange={(checked) =>
+                              updateRole(i, { enabled: checked })
+                            }
+                          >
+                            Enabled
+                          </Switch>
+                          <Button
+                            variant="emphasized"
+                            onClick={() => removeRole(i)}
+                          >
+                            Remove
+                          </Button>
+                        </Flex>
+                      </Flex>
+                    </Flex>
+                  </Surface>
+                ))}
+
+                <Button variant="emphasized" onClick={addCustomRole}>
+                  + Add custom role
+                </Button>
+              </Flex>
+            </>
+          )}
+          {section === "default" && (
+            <>
+              <Heading level={4}>Default profile settings</Heading>
+              <Flex flexDirection="column" gap={8}>
+                <Paragraph>
+                  These belong to the Default profile only: what it does when no
+                  rule matches, its security context, route matcher and pipeline
+                  ID. Other profiles keep their own on the Profiles tab. The
+                  label mapping above is the one part of this page shared by
+                  every profile.
+                </Paragraph>
+                <Flex gap={16} flexFlow="wrap">
+                  <Flex
+                    flexDirection="column"
+                    gap={2}
+                    style={{ minWidth: 220 }}
+                  >
+                    <Paragraph>Events with no rule</Paragraph>
+                    <Select
+                      value={draft.defaultSeverity.mode}
+                      onChange={(value) =>
+                        value &&
+                        setDraft((d) =>
+                          d
+                            ? {
+                                ...d,
+                                defaultSeverity: {
+                                  mode: value,
+                                  value: d.defaultSeverity.value,
+                                },
+                              }
+                            : d,
+                        )
+                      }
+                    >
+                      <Select.Content>
+                        <Select.Option value="leave">
+                          Leave severity untouched
+                        </Select.Option>
+                        <Select.Option value="set">
+                          Set a severity for them
+                        </Select.Option>
+                        <Select.Option value="flag">
+                          Set a severity and flag them
+                        </Select.Option>
+                      </Select.Content>
+                    </Select>
+                    <Hint>
+                      What happens to an event that no rule covers. &quot;Leave
+                      untouched&quot; (recommended) keeps whatever severity
+                      Dynatrace Intelligence already assigned -- possibly none.
+                      &quot;Set a severity&quot; always writes your chosen
+                      severity to those events. &quot;Set a severity and
+                      flag&quot; does the same but also marks the event so you
+                      can find every uncovered case later, e.g. in a Notebook
+                      query.
+                    </Hint>
+                  </Flex>
+
+                  {draft.defaultSeverity.mode !== "leave" && (
+                    <Flex
+                      flexDirection="column"
+                      gap={2}
+                      style={{ minWidth: 120 }}
+                    >
+                      <Paragraph>
+                        Severity for events with no rule (1-5)
+                      </Paragraph>
+                      <TextInput
+                        value={draft.defaultSeverity.value ?? ""}
+                        onChange={(value) =>
+                          setDraft((d) =>
+                            d
+                              ? {
+                                  ...d,
+                                  defaultSeverity: {
+                                    ...d.defaultSeverity,
+                                    value,
+                                  },
+                                }
+                              : d,
+                          )
+                        }
+                      />
+                      <Hint>1 = Critical ... 5 = Informational.</Hint>
+                    </Flex>
+                  )}
+
+                  <Flex
+                    flexDirection="column"
+                    gap={2}
+                    style={{ minWidth: 220 }}
+                  >
+                    <Paragraph>
+                      Security context (dt.security_context)
+                    </Paragraph>
+                    <Select
+                      value={draft.securityContext?.mode ?? "none"}
+                      onChange={(value) =>
+                        value &&
+                        setDraft((d) =>
+                          d
+                            ? {
+                                ...d,
+                                securityContext: {
+                                  mode: value,
+                                  value: d.securityContext?.value,
+                                },
+                              }
+                            : d,
+                        )
+                      }
+                    >
+                      <Select.Content>
+                        <Select.Option value="none">
+                          Do not set (leave as is)
+                        </Select.Option>
+                        <Select.Option value="field">
+                          Copy from an event field
+                        </Select.Option>
+                        <Select.Option value="constant">
+                          Set a fixed value
+                        </Select.Option>
+                      </Select.Content>
+                    </Select>
+                    <Hint>
+                      Decides who can see these events, because IAM policies
+                      match on it. Leave it off unless you know your policies:
+                      changing it can hide events from people who see them
+                      today.
+                    </Hint>
+                  </Flex>
+
+                  {draft.securityContext &&
+                    draft.securityContext.mode !== "none" && (
+                      <Flex
+                        flexDirection="column"
+                        gap={2}
+                        style={{ minWidth: 240 }}
+                      >
+                        <Paragraph>
+                          {draft.securityContext.mode === "field"
+                            ? "Event field"
+                            : "Value"}
+                        </Paragraph>
+                        <TextInput
+                          value={draft.securityContext.value ?? ""}
+                          placeholder={
+                            draft.securityContext.mode === "field"
+                              ? "primary_tags.bu"
+                              : "teamA"
+                          }
+                          onChange={(value) =>
+                            setDraft((d) =>
+                              d && d.securityContext
+                                ? {
+                                    ...d,
+                                    securityContext: {
+                                      ...d.securityContext,
+                                      value,
+                                    },
+                                  }
+                                : d,
+                            )
+                          }
+                        />
+                      </Flex>
+                    )}
+
+                  <MatcherField
+                    value={draft.routeMatcher}
+                    onChange={(value) =>
+                      setDraft((d) => (d ? { ...d, routeMatcher: value } : d))
+                    }
+                  />
+
+                  <Flex
+                    flexDirection="column"
+                    gap={2}
+                    style={{ minWidth: 280 }}
+                  >
+                    <Paragraph>Pipeline custom ID</Paragraph>
+                    <TextInput
+                      value={draft.pipelineCustomId}
+                      onChange={(value) =>
+                        setDraft((d) =>
+                          d ? { ...d, pipelineCustomId: value } : d,
+                        )
+                      }
+                    />
+                    <Hint>
+                      The stable identifier for the OpenPipeline pipeline this
+                      app generates and owns for the default profile. Leave this
+                      as is; for a second, independent pipeline create a profile
+                      on the Profiles tab.
+                    </Hint>
+                  </Flex>
+                </Flex>
+              </Flex>
+            </>
+          )}
+          {section === "transfer" && <RulesTransfer />}
+          {section === "reset" && <DangerZone registry={saved ?? draft} />}
+          {/* prettier-ignore: the release build deletes whole lines marked DEBUG-HOOK, so it stays on one */}
+          {DEBUG_ENABLED && section === "debug" && <DebugPanel />} {/* DEBUG-HOOK */}
         </Flex>
       </Flex>
       {issues.length > 0 && (
@@ -516,9 +588,6 @@ export const Settings = () => {
           setSaveState("idle");
         }}
       />
-      {DEBUG_ENABLED && <DebugPanel />} {/* DEBUG-HOOK */}
-      <RulesTransfer />
-      <DangerZone registry={saved ?? draft} />
     </Flex>
   );
 };

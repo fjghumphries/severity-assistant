@@ -106,7 +106,7 @@ const Shell = () => {
         {/* Tables, tiles and charts want the width; only running text needs a readable measure,
             and that is capped where the text is (PageHeader), not here. The cap below only
             matters on ultra-wide monitors. */}
-        <div style={{ maxWidth: 1760, margin: "0 auto", width: "100%" }}>
+        <div style={{ maxWidth: 1760, width: "100%" }}>
           <ProfileGate />
           {scoped && <TopBar />}
           <SetupBanner />

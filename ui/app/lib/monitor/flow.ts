@@ -5,7 +5,7 @@
  * decision the pipeline recorded in `sa.source`.
  */
 
-import { classify, effectiveSeverity } from "./derive";
+import { classify } from "./derive";
 import type { MonitorRow } from "./query";
 
 export interface FlowLink {
@@ -57,7 +57,7 @@ export function severityFlow(
     if (classify(r) === "unprocessed" || r.c <= 0) continue;
     events += r.c;
     const arrived = r["sa.original_severity"] ?? null;
-    const set = effectiveSeverity(r);
+    const set = r["event.severity"] ?? null;
     const via = r["sa.source"] ?? "unknown";
     const a = node(`in:${arrived ?? "none"}`, severityLabel(arrived), 0);
     const b = node(`by:${via}`, DECIDED_BY[via] ?? via, 1);

@@ -15,5 +15,5 @@ export const STEPS: { key: StepKey; n: number; title: string; path: string }[] =
     { key: "profiles", n: 1, title: "Profiles", path: "/profiles" },
     { key: "rules", n: 2, title: "Rules", path: "/rules" },
     { key: "pipeline", n: 3, title: "Pipeline", path: "/pipeline" },
-    { key: "results", n: 4, title: "Results", path: "/results" },
+    { key: "results", n: 4, title: "Validate", path: "/results" },
   ];

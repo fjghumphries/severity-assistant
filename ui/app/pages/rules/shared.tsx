@@ -13,8 +13,7 @@ import { appUrl } from "../../lib/appLinks";
 import {
   TextInput,
   Select,
-  RadioGroup,
-  Radio,
+  ToggleButtonGroup,
   NumberInputV2 as NumberInput,
 } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
@@ -31,7 +30,10 @@ import {
 import { AnomalyDetectorOption } from "../../lib/queries/useAnomalyDetectors";
 import { EventCatalogueEntry } from "../../lib/queries/derive";
 import { HelpTip } from "../../components/HelpTip";
-import { severityText } from "../../components/SeverityBadge";
+import {
+  SeverityValueChip,
+  severityText,
+} from "../../components/SeverityBadge";
 import { EventNameField } from "./EventPicker";
 import { PatternSuggestions } from "./PatternSuggestions";
 import { PatternTestPanel } from "./PatternTestPanel";
@@ -177,28 +179,27 @@ export function TargetPicker(props: {
   return (
     <>
       <Flex flexDirection="column" gap={4}>
-        <Paragraph>Match on</Paragraph>
-        <Flex gap={8}>
-          <Button
-            variant={matchMode === "event" ? "accent" : "default"}
-            onClick={() => setMatchMode("event")}
+        <Flex alignItems="center" gap={12} flexWrap="wrap">
+          <Paragraph>Match on</Paragraph>
+          <ToggleButtonGroup
+            value={matchMode}
+            onChange={(v) => setMatchMode(v as MatchMode)}
           >
-            Event name
-          </Button>
-          <Button
-            variant={matchMode === "detector" ? "accent" : "default"}
-            onClick={() => setMatchMode("detector")}
-          >
-            Anomaly detector
-          </Button>
+            <ToggleButtonGroup.Item value="event">
+              Event name
+            </ToggleButtonGroup.Item>
+            <ToggleButtonGroup.Item value="detector">
+              Anomaly detector
+            </ToggleButtonGroup.Item>
+          </ToggleButtonGroup>
+          <Hint>
+            Prefer &quot;Anomaly detector&quot; for custom-metric alerts --
+            their event name can bake in a literal value (like a static
+            threshold, e.g. &quot;CPU is above the static 90% threshold&quot;)
+            that silently stops matching if the detector is later reconfigured.
+            Detector identity stays stable across those edits.
+          </Hint>
         </Flex>
-        <Hint>
-          Prefer &quot;Anomaly detector&quot; for custom-metric alerts -- their
-          event name can bake in a literal value (like a static threshold, e.g.
-          &quot;CPU is above the static 90% threshold&quot;) that silently stops
-          matching if the detector is later reconfigured. Detector identity
-          stays stable across those edits.
-        </Hint>
       </Flex>
 
       {matchMode === "event" ? (
@@ -320,23 +321,22 @@ export function RuleTypePicker(props: {
   onChange: (v: RuleType) => void;
 }) {
   return (
-    <Flex flexDirection="column" gap={4}>
-      <Paragraph>How should severity be decided?</Paragraph>
-      <RadioGroup
+    <Flex alignItems="center" gap={12} flexWrap="wrap">
+      <Paragraph>Severity</Paragraph>
+      <ToggleButtonGroup
         value={props.value}
         onChange={(v) => props.onChange(v as RuleType)}
       >
-        <Flex flexDirection="column" gap={4}>
-          <Radio value="keyed">
-            Fixed severity -- always the same severity when this event and
-            metadata match.
-          </Radio>
-          <Radio value="threshold">
-            Severity from a number in the event -- extract a number from the
-            event description and map ranges to severities 1-5.
-          </Radio>
-        </Flex>
-      </RadioGroup>
+        <ToggleButtonGroup.Item value="keyed">Fixed</ToggleButtonGroup.Item>
+        <ToggleButtonGroup.Item value="threshold">
+          From a number in the event
+        </ToggleButtonGroup.Item>
+      </ToggleButtonGroup>
+      <Hint>
+        Fixed: the same severity whenever the event and labels match. From a
+        number: read a value from the event description and map ranges to
+        severities 1-5.
+      </Hint>
     </Flex>
   );
 }
@@ -453,7 +453,7 @@ export function formatThresholdBoundsInput(
 }
 
 /** What is wrong with the four inputs (same check as validateRule), or null when usable: at least
- * one value, and the ones filled in strictly lower from Critical down to Low. Blank slots are fine. */
+ * one value, and the ones filled in strictly lower from Critical down to Warning. Blank slots are fine. */
 export function thresholdBoundsProblem(
   bounds: ThresholdBoundsInput,
 ): string | null {
@@ -462,9 +462,9 @@ export function thresholdBoundsProblem(
 
 const THRESHOLD_SEVERITY_LABELS = [
   "Critical (1)",
-  "High (2)",
-  "Medium (3)",
-  "Low (4)",
+  "Major (2)",
+  "Minor (3)",
+  "Warning (4)",
 ] as const;
 
 /**
@@ -475,6 +475,8 @@ const THRESHOLD_SEVERITY_LABELS = [
  * matching the level of polish of the existing `SeverityPicker` elsewhere in this codebase.
  */
 export function ThresholdEditor(props: {
+  /** Which half to show: finding the number, setting the bounds, or (default) both. */
+  section?: "find" | "bounds" | "all";
   /** The rule's event name, so suggestions can be scoped to it. */
   eventName: string | null;
   /** The rule's detector, if it targets one; where "use the latest event" looks first. */
@@ -491,6 +493,7 @@ export function ThresholdEditor(props: {
   setBounds: (b: ThresholdBoundsInput) => void;
 }) {
   const {
+    section = "all",
     eventName,
     detectorId = null,
     targetsDetector = false,
@@ -541,142 +544,182 @@ export function ThresholdEditor(props: {
   const routerHref = useHref("/help?open=value-rules");
   const helpHref = appUrl("/help?open=value-rules") || routerHref;
 
+  // The pattern and its test are the detail, not the first thing to see: shown by default only when
+  // the pattern is hand-written (or came from a suggestion), and the user can open or close them.
+  const [patternToggle, setPatternToggle] = useState<boolean | null>(null);
+  const showPattern = patternToggle ?? patternPresetId === CUSTOM_PATTERN_ID;
+
   return (
     <Flex flexDirection="column" gap={16}>
-      {targetsDetector ? (
-        <MessageContainer variant="warning">
-          <MessageContainer.Title>
-            Custom anomaly detector? Check its setup
-          </MessageContainer.Title>
-          <MessageContainer.Description>
-            <Paragraph>
-              Put the value in the description with the{" "}
-              <Code>{"{severity}"}</Code> placeholder and keep computed fields
-              out of the query, or every change of the value opens a new
-              problem.{" "}
-              <ExternalLink href={helpHref}>
-                Read the setup notes (opens in a new tab)
-              </ExternalLink>
-            </Paragraph>
-          </MessageContainer.Description>
-        </MessageContainer>
-      ) : (
-        <Text>
-          Events from your own anomaly detector?{" "}
-          <ExternalLink href={helpHref}>
-            Read the setup notes (opens in a new tab)
-          </ExternalLink>
-        </Text>
-      )}
-      <Paragraph>
-        The severity comes from a{" "}
-        <Strong>number inside the event&apos;s description</Strong> (the{" "}
-        <Code>event.description</Code> field), for example the 12 in &quot;error
-        rate increased to 12%&quot;. Say where that number is, then set which
-        values mean which severity.
-      </Paragraph>
-      <Flex flexDirection="column" gap={2}>
-        <Paragraph>Where is the number in event.description?</Paragraph>
-        <Select
-          value={patternPresetId}
-          onChange={(v) => v && onSelectPreset(v)}
-        >
-          <Select.Trigger width="full" />
-          <Select.Content width="trigger">
-            {THRESHOLD_PATTERN_PRESETS.map((p) => (
-              <Select.Option key={p.id} value={p.id}>
-                {p.label}
-              </Select.Option>
-            ))}
-            <Select.Option value={CUSTOM_PATTERN_ID}>
-              Custom (write your own DPL)
-            </Select.Option>
-          </Select.Content>
-        </Select>
-        {selectedPreset && (
-          <Hint>Sample: &quot;{selectedPreset.sampleDescription}&quot;</Hint>
-        )}
-      </Flex>
+      {section !== "bounds" && (
+        <>
+          {targetsDetector && (
+            <MessageContainer variant="warning">
+              <MessageContainer.Description>
+                <Paragraph>
+                  <Strong>Custom anomaly detector?</Strong> Put the value in the
+                  description with <Code>{"{severity}"}</Code> and keep computed
+                  fields out of the query.{" "}
+                  <ExternalLink href={helpHref}>Setup notes</ExternalLink>
+                </Paragraph>
+              </MessageContainer.Description>
+            </MessageContainer>
+          )}
 
-      <PatternSuggestions
-        eventName={eventName}
-        onPick={(pattern, pickedSample) => {
-          setPatternPresetId(CUSTOM_PATTERN_ID);
-          setParsePattern(pattern);
-          if (pickedSample) setSample(pickedSample);
-        }}
-      />
+          <Flex flexDirection="column" gap={8}>
+            <Flex alignItems="center" gap={8} flexWrap="wrap">
+              <Strong>Where is the number in event.description?</Strong>
+              <Hint>
+                The severity comes from a number inside the event&apos;s
+                description, for example the 12 in &quot;error rate increased to
+                12%&quot;. Pick where it is, then set which values mean which
+                severity.
+                {!targetsDetector && (
+                  <>
+                    {" "}
+                    Events from your own anomaly detector?{" "}
+                    <ExternalLink href={helpHref}>Setup notes</ExternalLink>
+                  </>
+                )}
+              </Hint>
+            </Flex>
+            <Flex gap={12} alignItems="flex-end" flexWrap="wrap">
+              <Flex
+                flexDirection="column"
+                gap={2}
+                style={{ flex: "1 1 280px" }}
+              >
+                <Select
+                  value={patternPresetId}
+                  onChange={(v) => v && onSelectPreset(v)}
+                >
+                  <Select.Trigger width="full" />
+                  <Select.Content width="trigger">
+                    {THRESHOLD_PATTERN_PRESETS.map((p) => (
+                      <Select.Option key={p.id} value={p.id}>
+                        {p.label}
+                      </Select.Option>
+                    ))}
+                    <Select.Option value={CUSTOM_PATTERN_ID}>
+                      Custom (write your own DPL)
+                    </Select.Option>
+                  </Select.Content>
+                </Select>
+              </Flex>
+              <PatternSuggestions
+                eventName={eventName}
+                onPick={(pattern, pickedSample) => {
+                  setPatternPresetId(CUSTOM_PATTERN_ID);
+                  setParsePattern(pattern);
+                  if (pickedSample) setSample(pickedSample);
+                  setPatternToggle(true);
+                }}
+              />
+              <Button
+                variant="default"
+                onClick={() => setPatternToggle(!showPattern)}
+                aria-expanded={showPattern}
+              >
+                {showPattern ? "Hide pattern and test" : "Pattern and test"}
+              </Button>
+            </Flex>
+            {selectedPreset && !showPattern && (
+              <Text>
+                Sample: &quot;{selectedPreset.sampleDescription}&quot;
+              </Text>
+            )}
+          </Flex>
 
-      {/* The pattern is always visible, not only in Custom mode: it is what the compiler actually
-          parses with, and seeing a working one is the best starting point for writing your own. */}
-      <Flex flexDirection="column" gap={2}>
-        <Paragraph>
-          Pattern applied to event.description (DPL)
-          {patternPresetId === CUSTOM_PATTERN_ID ? "" : " (from the preset)"}
-        </Paragraph>
-        <TextInput
-          value={parsePattern}
-          onChange={setParsePattern}
-          disabled={patternPresetId !== CUSTOM_PATTERN_ID}
-          placeholder="DATA 'increase of error rate to 'INT:sa_v"
-        />
-        {patternPresetId === CUSTOM_PATTERN_ID ? (
-          <Hint>
-            Write the text that comes just before the number, then capture the
-            number as <Code>INT:sa_v</Code>. The name must be exactly sa_v. The
-            text before it is matched literally against event.description, so it
-            must appear there word for word. Example: for &quot;error rate
-            increased to 12%&quot; use{" "}
-            <Code>DATA &apos;increased to &apos;INT:sa_v</Code>.
-          </Hint>
-        ) : (
-          <Hint>
-            This is the pattern the app will compile:{" "}
-            <Code>parse event.description, &quot;{parsePattern}&quot;</Code>. It
-            reads the number from the event description. Pick &quot;Custom&quot;
-            to edit it -- the field keeps this text, so you can use it as a
-            starting point.
-          </Hint>
-        )}
-      </Flex>
-
-      <PatternTestPanel
-        pattern={parsePattern}
-        sample={sample}
-        setSample={setSample}
-        eventName={eventName}
-        detectorId={detectorId}
-        onBlock={noBlock}
-      />
-
-      <Flex flexDirection="column" gap={8}>
-        <Paragraph>Severity by value</Paragraph>
-        <Flex gap={12} flexFlow="wrap">
-          {THRESHOLD_SEVERITY_LABELS.map((label, i) => (
-            <Flex
-              key={label}
-              flexDirection="column"
-              gap={2}
-              style={{ minWidth: 160 }}
-            >
-              <Paragraph>&ge; this value &rarr; {label} (optional)</Paragraph>
-              <NumberInput
-                value={bounds[i] === "" ? null : Number(bounds[i])}
-                onChange={(v) => setBoundAt(i, v)}
+          {showPattern && (
+            <Flex flexDirection="column" gap={12}>
+              {/* The pattern is what the compiler actually parses with, so a working one is the best
+              starting point for writing your own. */}
+              <Flex flexDirection="column" gap={2}>
+                <Flex alignItems="center" gap={8}>
+                  <Paragraph>
+                    Pattern (DPL)
+                    {patternPresetId === CUSTOM_PATTERN_ID
+                      ? ""
+                      : " from the preset"}
+                  </Paragraph>
+                  {patternPresetId === CUSTOM_PATTERN_ID ? (
+                    <Hint>
+                      Write the text that comes just before the number, then
+                      capture the number as <Code>INT:sa_v</Code>. The name must
+                      be exactly sa_v. The text before it is matched literally
+                      against event.description. Example: for &quot;error rate
+                      increased to 12%&quot; use{" "}
+                      <Code>DATA &apos;increased to &apos;INT:sa_v</Code>.
+                    </Hint>
+                  ) : (
+                    <Hint>
+                      This is the pattern the app will compile:{" "}
+                      <Code>
+                        parse event.description, &quot;{parsePattern}&quot;
+                      </Code>
+                      . Pick &quot;Custom&quot; to edit it; the field keeps this
+                      text as a starting point.
+                    </Hint>
+                  )}
+                </Flex>
+                <TextInput
+                  value={parsePattern}
+                  onChange={setParsePattern}
+                  disabled={patternPresetId !== CUSTOM_PATTERN_ID}
+                  placeholder="DATA 'increase of error rate to 'INT:sa_v"
+                />
+              </Flex>
+              <PatternTestPanel
+                pattern={parsePattern}
+                sample={sample}
+                setSample={setSample}
+                eventName={eventName}
+                detectorId={detectorId}
+                onBlock={noBlock}
               />
             </Flex>
-          ))}
+          )}
+        </>
+      )}
+
+      {section !== "find" && (
+        <Flex flexDirection="column" gap={8}>
+          <Flex alignItems="center" gap={8} flexWrap="wrap">
+            <Strong>Severity by value</Strong>
+            <Hint>
+              Fill in only the severities you want: for example just Critical at
+              70, and everything below 70 keeps the severity it would otherwise
+              get. Values must get lower from Critical down to Warning. Fill in
+              all four to also give values below the lowest one Informational
+              (5).
+            </Hint>
+          </Flex>
+          <Flex gap={12} flexFlow="wrap">
+            {THRESHOLD_SEVERITY_LABELS.map((label, i) => (
+              <Flex
+                key={label}
+                flexDirection="column"
+                gap={2}
+                style={{ flex: "1 1 120px", maxWidth: 200 }}
+              >
+                <Flex>
+                  <SeverityValueChip severity={String(i + 1)}>
+                    {label} &ge;
+                  </SeverityValueChip>
+                </Flex>
+                <NumberInput
+                  value={bounds[i] === "" ? null : Number(bounds[i])}
+                  onChange={(v) => setBoundAt(i, v)}
+                  placeholder="optional"
+                />
+              </Flex>
+            ))}
+          </Flex>
+          {anyFilledIn && boundsProblemText && (
+            <ErrorLine message={`Severity by value: ${boundsProblemText}.`} />
+          )}
         </Flex>
-        <Hint>
-          Fill in only the severities you want: for example just Critical at 70,
-          and everything below 70 keeps the severity it would otherwise get.
-          Values must get lower from Critical down to Low. Fill in all four to
-          also give values below the lowest one Informational (5).
-        </Hint>
-        {anyFilledIn && boundsProblemText && (
-          <ErrorLine message={`Severity by value: ${boundsProblemText}.`} />
-        )}
-      </Flex>
+      )}
     </Flex>
   );
 }

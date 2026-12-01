@@ -1,5 +1,5 @@
 import React from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { AppHeader } from "@dynatrace/strato-components/layouts";
 import { getEnvironmentUrl } from "@dynatrace-sdk/app-environment";
@@ -33,7 +33,6 @@ const TABS = [
  * Which profile you are working on is chosen in the list on the left of the screens that need one.
  */
 export const Header = () => {
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const routing = settingsLink("dynamic-routes");
   const pipelines = settingsLink("pipelines");
@@ -54,14 +53,6 @@ export const Header = () => {
         ))}
       </AppHeader.Navigation>
       <AppHeader.ActionItems>
-        <AppHeader.ActionButton
-          pin
-          onClick={() =>
-            navigate("/profiles", { state: { addProfile: Date.now() } })
-          }
-        >
-          + New profile
-        </AppHeader.ActionButton>
         {(["bug", "feedback"] as const).map((kind) => (
           <AppHeader.ActionButton
             key={kind}

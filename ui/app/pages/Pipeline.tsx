@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Flex, Surface } from "@dynatrace/strato-components/layouts";
+import { Divider, Flex } from "@dynatrace/strato-components/layouts";
+import { useNavigate } from "react-router-dom";
 import {
   Heading,
   Paragraph,
@@ -42,6 +43,7 @@ import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import { summarizePlan } from "../lib/deploy/describe";
 import { useDetectorNameLookup } from "./rules/shared";
 import { Notice } from "../components/Notice";
+import { StepRow } from "../components/StepRow";
 
 type LiveState =
   | { status: "loading" }
@@ -76,6 +78,7 @@ export const Pipeline = () => {
   const [confirming, setConfirming] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [backupFirst, setBackupFirst] = useState(false);
+  const navigate = useNavigate();
   const [routeState, setRouteState] = useState<RouteStateName | null>(null);
   // An outdated route is live too: it still takes events, just by its previous matcher.
   const routeIsOn = routeState === "live" || routeState === "outdated";
@@ -171,7 +174,7 @@ export const Pipeline = () => {
 
   if (rulesLoading || registryLoading || liveState.status === "loading") {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
+      <Flex flexDirection="column" padding={24} gap={16}>
         <Heading level={2}>Pipeline</Heading>
         <Flex alignItems="center" gap={8}>
           <ProgressCircle />
@@ -185,7 +188,7 @@ export const Pipeline = () => {
 
   if (rulesError || registryError || !registry || !compiled) {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
+      <Flex flexDirection="column" padding={24} gap={16}>
         <Heading level={2}>Pipeline</Heading>
         <Notice tone="critical">
           {rulesErrorMsg ?? "Failed to load rules or the role registry."}
@@ -196,7 +199,7 @@ export const Pipeline = () => {
 
   if (liveState.status === "error") {
     return (
-      <Flex flexDirection="column" padding={32} gap={32}>
+      <Flex flexDirection="column" padding={24} gap={16}>
         <Heading level={2}>Pipeline</Heading>
         <Flex alignItems="center" gap={8}>
           <CriticalIcon />
@@ -237,11 +240,10 @@ export const Pipeline = () => {
             : { label: "Not routed", tone: "neutral" };
 
   return (
-    <Flex flexDirection="column" padding={32} gap={32}>
+    <Flex flexDirection="column" padding={24} gap={16}>
       <PageHeader
         title={profiles.length > 1 ? `Pipeline -- ${profile.name}` : "Pipeline"}
         subtitle="Turn this profile's rules into a live severity pipeline. Nothing reaches an event until its route is on."
-        chips={[deployStatus, routeStatus]}
         note={
           !compiled.ok
             ? "These rules do not compile yet -- see below."
@@ -249,13 +251,6 @@ export const Pipeline = () => {
               ? registry.defaultSeverity.mode === "leave"
                 ? "No rules: deploying would leave every severity as it is."
                 : `No rules: deploying would set severity ${registry.defaultSeverity.value} on every event this profile takes.`
-              : undefined
-        }
-        action={
-          !compiled.ok || activeRules === 0
-            ? { label: "Go to Rules", to: "/rules" }
-            : routeIsOn
-              ? { label: "Go to Results", to: "/results" }
               : undefined
         }
       />
@@ -272,105 +267,148 @@ export const Pipeline = () => {
         </Flex>
       )}
 
-      {compiled.ok && plan && summary && (
-        <>
-          {compiled.warnings.map((w, i) => (
-            <Paragraph key={i}>Warning: {w.message}</Paragraph>
-          ))}
-          <KpiTiles summary={summary} />
-          <DeployPanel
-            plan={plan}
-            summary={summary}
-            registry={registry}
-            activeRules={activeRules}
-            processorCount={compiled.stats.processorCount}
-            backupFirst={backupFirst}
-            onBackupFirst={setBackupFirst}
-            confirming={confirming}
-            deploying={deploying}
-            onStart={() => setConfirming(true)}
-            onConfirm={() => void deploy()}
-            onCancel={() => setConfirming(false)}
-            onRefresh={() => void loadLive()}
-            message={shownMessage}
-          />
-        </>
-      )}
+      {compiled.ok &&
+        compiled.warnings.map((w, i) => (
+          <Paragraph key={i}>Warning: {w.message}</Paragraph>
+        ))}
 
-      {liveState.live && (
-        <Surface padding={24}>
-          <RouteSection
-            routeDescription={registry.routeDescription}
-            pipelineObjectId={liveState.live.objectId}
-            matcher={registry.routeMatcher}
-            pipelineUpToDate={upToDate}
-            onState={setRouteState}
-          />
-        </Surface>
-      )}
+      {/* The three things to do, in the order you do them. The step that needs you is open. */}
+      <Flex flexDirection="column" gap={16}>
+        <StepRow
+          n={1}
+          title="Publish the pipeline"
+          status={deployStatus}
+          alwaysOpen
+        >
+          {compiled.ok && plan && summary ? (
+            <Flex flexDirection="column" gap={16}>
+              <KpiTiles summary={summary} />
+              <DeployPanel
+                plan={plan}
+                summary={summary}
+                registry={registry}
+                activeRules={activeRules}
+                processorCount={compiled.stats.processorCount}
+                backupFirst={backupFirst}
+                onBackupFirst={setBackupFirst}
+                confirming={confirming}
+                deploying={deploying}
+                needsConfirm={routeIsOn}
+                onStart={() =>
+                  routeIsOn ? setConfirming(true) : void deploy()
+                }
+                onConfirm={() => void deploy()}
+                onCancel={() => setConfirming(false)}
+                onRefresh={() => void loadLive()}
+                message={shownMessage}
+                onDownloadBackup={
+                  deployMessage?.ok && liveState.live
+                    ? () => {
+                        if (liveState.live)
+                          downloadBackup(
+                            makeBackup(
+                              "pipeline",
+                              PIPELINES_SCHEMA_ID,
+                              liveState.live,
+                            ),
+                          );
+                      }
+                    : undefined
+                }
+              />
+            </Flex>
+          ) : (
+            <Paragraph>Fix the rules first: they do not compile yet.</Paragraph>
+          )}
+        </StepRow>
 
-      {/* Used rarely, so out of the way: deploying and routing are the act, this is the safety net. */}
-      <Surface padding={24}>
-        <Flex flexDirection="column" gap={12}>
-          <Heading level={3}>Backup, restore and technical details</Heading>
-          <Text>
-            The safety net for publishing: save a copy of the pipeline or the
-            routing list to your computer, restore one, or read exactly what the
-            app generated.
-          </Text>
-          <Accordion>
-            <Accordion.Section id="advanced">
-              <Accordion.SectionLabel>
-                Show backup, restore and generated code
-              </Accordion.SectionLabel>
-              <Accordion.SectionContent>
-                <Flex flexDirection="column" gap={16}>
-                  <Flex flexDirection="column" gap={8}>
-                    <Text>
-                      Backups are files saved on your computer. The pipeline and
-                      the routing list are backed up and restored separately.
-                    </Text>
-                    <Flex gap={16} flexWrap="wrap">
-                      <RestoreSection
-                        kind="pipeline"
-                        customId={registry.pipelineCustomId}
-                        live={liveState.live}
-                        onRestored={() => void loadLive()}
-                      />
-                      <RestoreSection
-                        kind="routing"
-                        customId={registry.pipelineCustomId}
-                        live={liveState.live}
-                        onRestored={() => void loadLive()}
-                      />
-                    </Flex>
-                  </Flex>
-                  {plan && <PlanDetailsContent plan={plan} />}
-                  <Text>
-                    To reset the whole app, go to Settings &gt; Remove and
-                    reset.
-                  </Text>
-                </Flex>
-              </Accordion.SectionContent>
-            </Accordion.Section>
-          </Accordion>
-        </Flex>
-      </Surface>
+        <StepRow
+          n={2}
+          title="Send events to it (route)"
+          status={routeStatus}
+          blockedReason={
+            liveState.live ? undefined : "Publish the pipeline first"
+          }
+          alwaysOpen
+        >
+          {liveState.live && (
+            <RouteSection
+              routeDescription={registry.routeDescription}
+              pipelineObjectId={liveState.live.objectId}
+              matcher={registry.routeMatcher}
+              pipelineUpToDate={upToDate}
+              onState={setRouteState}
+            />
+          )}
+        </StepRow>
 
-      {liveState.status === "ready" && (
-        <Surface padding={24}>
-          <UninstallSection
-            profileName={profile.name}
-            customId={registry.pipelineCustomId}
-            deployed={liveState.live !== null}
-            routeIsLive={routeIsOn}
-            onDone={() => {
-              void loadLive();
-              refreshFlowStatus();
-            }}
-          />
-        </Surface>
-      )}
+        <StepRow
+          n={3}
+          title="Check the result"
+          blockedReason={routeIsOn ? undefined : "Needs a live route"}
+          alwaysOpen
+        >
+          <Flex flexDirection="column" gap={8} alignItems="flex-start">
+            <Paragraph>
+              See which severities events actually received, and how they
+              changed.
+            </Paragraph>
+            <Button variant="default" onClick={() => navigate("/results")}>
+              Open Validate
+            </Button>
+          </Flex>
+        </StepRow>
+      </Flex>
+
+      {/* Used rarely, so out of the way: the steps above are the act, this is the safety net. */}
+      <Divider />
+      <Accordion>
+        <Accordion.Section id="backup">
+          <Accordion.SectionLabel>Backup / Restore</Accordion.SectionLabel>
+          <Accordion.SectionContent>
+            <Flex flexDirection="column" gap={16}>
+              <Text>
+                Backups are files saved on your computer. The pipeline and the
+                routing list are backed up and restored separately. To reset the
+                whole app, go to Settings &gt; Remove and reset.
+              </Text>
+              <Flex gap={16} flexWrap="wrap">
+                <RestoreSection
+                  kind="pipeline"
+                  customId={registry.pipelineCustomId}
+                  live={liveState.live}
+                  onRestored={() => void loadLive()}
+                />
+                <RestoreSection
+                  kind="routing"
+                  customId={registry.pipelineCustomId}
+                  live={liveState.live}
+                  onRestored={() => void loadLive()}
+                />
+              </Flex>
+              {plan && <PlanDetailsContent plan={plan} />}
+            </Flex>
+          </Accordion.SectionContent>
+        </Accordion.Section>
+        {liveState.status === "ready" && (
+          <Accordion.Section id="uninstall">
+            <Accordion.SectionLabel>Uninstall</Accordion.SectionLabel>
+            <Accordion.SectionContent>
+              <UninstallSection
+                compact
+                profileName={profile.name}
+                customId={registry.pipelineCustomId}
+                deployed={liveState.live !== null}
+                routeIsLive={routeIsOn}
+                onDone={() => {
+                  void loadLive();
+                  refreshFlowStatus();
+                }}
+              />
+            </Accordion.SectionContent>
+          </Accordion.Section>
+        )}
+      </Accordion>
 
       {shownMessage && !(compiled.ok && plan) && (
         <Flex alignItems="center" gap={8}>

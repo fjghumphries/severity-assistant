@@ -16,6 +16,7 @@ export type ProfileStatusKey =
   | "deployed"
   | "live"
   | "outdated"
+  | "changes-pending"
   | "shadowed"
   | "not-routed";
 
@@ -25,6 +26,7 @@ export const PROFILE_STATUS_LABEL: Record<ProfileStatusKey, string> = {
   deployed: "Deployed",
   live: "Live",
   outdated: "Route out of date",
+  "changes-pending": "Changes not deployed",
   shadowed: "Shadowed",
   "not-routed": "Deployed, not routed",
 };
@@ -42,8 +44,6 @@ export interface ProfileFacts {
   name: string;
   matcher: string;
   status: ProfileStatusKey;
-  /** "observe" writes `sa.proposed_severity`; anything else writes `event.severity`. */
-  mode: "observe" | "live";
   /** Stored rules, or null while they are still being read (or could not be). */
   ruleCount: number | null;
 }
@@ -51,7 +51,6 @@ export interface ProfileFacts {
 export interface ProfileFilters {
   query: string;
   statuses: string[];
-  modes: string[];
   breadth: string[];
   /** "empty" and/or "has-rules". */
   contents: string[];
@@ -60,7 +59,6 @@ export interface ProfileFilters {
 export const NO_PROFILE_FILTERS: ProfileFilters = {
   query: "",
   statuses: [],
-  modes: [],
   breadth: [],
   contents: [],
 };
@@ -81,7 +79,6 @@ export function filterProfiles<T extends ProfileFacts>(
     )
       return false;
     if (!has(f.statuses, r.status)) return false;
-    if (!has(f.modes, r.mode)) return false;
     if (!has(f.breadth, matcherBreadth(r.matcher))) return false;
     if (f.contents.length > 0) {
       // While the count is unknown a row cannot be judged, so it stays visible.
@@ -98,7 +95,6 @@ export function hasProfileFilters(f: ProfileFilters): boolean {
   return (
     f.query.trim() !== "" ||
     f.statuses.length > 0 ||
-    f.modes.length > 0 ||
     f.breadth.length > 0 ||
     f.contents.length > 0
   );
@@ -279,7 +275,6 @@ export function labelValueOptions(
 export interface ProfileKpis {
   profiles: number;
   live: number;
-  observe: number;
   /** Not deployed, route out of date, or shadowed: something an admin has to act on. */
   attention: number;
   /** Profiles known to have no rules (still-unknown counts are not included). */
@@ -287,17 +282,17 @@ export interface ProfileKpis {
 }
 
 export function profileKpis(
-  rows: Pick<ProfileFacts, "status" | "mode" | "ruleCount">[],
+  rows: Pick<ProfileFacts, "status" | "ruleCount">[],
 ): ProfileKpis {
   const attentionStates: ProfileStatusKey[] = [
     "not-deployed",
     "outdated",
+    "changes-pending",
     "shadowed",
   ];
   return {
     profiles: rows.length,
     live: rows.filter((r) => r.status === "live").length,
-    observe: rows.filter((r) => r.mode === "observe").length,
     attention: rows.filter((r) => attentionStates.includes(r.status)).length,
     empty: rows.filter((r) => r.ruleCount === 0).length,
   };
@@ -324,9 +319,14 @@ export function ruleKpis(rows: RuleRow[]): RuleKpis {
 
 /* ---------------------------- quick tabs ----------------------------- */
 
-export type ProfileTab = "all" | "attention" | "live" | "observe" | "empty";
+export type ProfileTab = "all" | "attention" | "live" | "empty";
 
-const ATTENTION: ProfileStatusKey[] = ["not-deployed", "outdated", "shadowed"];
+const ATTENTION: ProfileStatusKey[] = [
+  "not-deployed",
+  "outdated",
+  "changes-pending",
+  "shadowed",
+];
 
 export function inProfileTab(r: ProfileFacts, tab: ProfileTab): boolean {
   switch (tab) {
@@ -336,8 +336,6 @@ export function inProfileTab(r: ProfileFacts, tab: ProfileTab): boolean {
       return ATTENTION.includes(r.status);
     case "live":
       return r.status === "live";
-    case "observe":
-      return r.mode === "observe";
     case "empty":
       return r.ruleCount === 0;
   }
@@ -346,7 +344,7 @@ export function inProfileTab(r: ProfileFacts, tab: ProfileTab): boolean {
 export function profileTabCounts(
   rows: ProfileFacts[],
 ): Record<ProfileTab, number> {
-  const tabs: ProfileTab[] = ["all", "attention", "live", "observe", "empty"];
+  const tabs: ProfileTab[] = ["all", "attention", "live", "empty"];
   return Object.fromEntries(
     tabs.map((t) => [t, rows.filter((r) => inProfileTab(r, t)).length]),
   ) as Record<ProfileTab, number>;
@@ -367,6 +365,11 @@ export function profileIssue(
     };
   if (r.status === "not-deployed")
     return { text: "Not deployed: no severities are applied", tone: "warning" };
+  if (r.status === "changes-pending")
+    return {
+      text: "Rules changed since it was deployed: publish on Pipeline",
+      tone: "warning",
+    };
   if (r.status === "outdated")
     return {
       text: "Route is out of date: update it on Pipeline",

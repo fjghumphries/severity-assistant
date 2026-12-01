@@ -46,10 +46,6 @@ export interface SecurityContextSetting {
  * registry's own top-level fields, unchanged from before profiles existed). Roles are shared;
  * everything here is per profile, and so are the rules (see `rulesKeyFor`).
  */
-/** "live" writes `event.severity`; "observe" writes `sa.proposed_severity` and leaves
- * `event.severity` alone, so the effect can be compared before anything real changes. Absent = live. */
-export type WriteMode = "live" | "observe";
-
 export interface Profile {
   /** Stable slug, used in the rules storage key and the pipeline's customId. */
   id: string;
@@ -59,7 +55,6 @@ export interface Profile {
   routeMatcher: string;
   defaultSeverity: DefaultSeverity;
   securityContext?: SecurityContextSetting;
-  writeMode?: WriteMode;
 }
 
 export interface RoleRegistry {
@@ -71,7 +66,6 @@ export interface RoleRegistry {
   pipelineCustomId: string;
   /** Optional: registries saved before this existed have none, which means mode "none". */
   securityContext?: SecurityContextSetting;
-  writeMode?: WriteMode;
   /** Additional profiles beyond the default one. Absent = only the default profile. */
   profiles?: Profile[];
   /** Set only on the per-profile view built by `effectiveRegistry`, never stored. */

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { Flex, Surface } from "@dynatrace/strato-components/layouts";
+import { Flex } from "@dynatrace/strato-components/layouts";
 import {
   Heading,
   Paragraph,
@@ -11,7 +11,6 @@ import {
 import { Select, TextInput } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
 
-import { ObserveWarning } from "../components/ObserveWarning";
 import { MatcherField } from "../components/MatcherField";
 import { firstRunRegistry, needsSetup } from "../lib/config/firstRun";
 import { useRegistry, useSaveRegistry } from "../lib/config/useRegistry";
@@ -20,6 +19,7 @@ import { isProbeableField } from "../lib/queries/fillRate";
 import { useFillRates } from "../lib/queries/useFillRates";
 import type { RoleRegistry } from "../lib/types/registry";
 
+import { StepRow } from "../components/StepRow";
 import { LabelsExplainer } from "../components/LabelsExplainer";
 
 const STEPS = ["Welcome", "Labels", "Events", "Done"] as const;
@@ -46,9 +46,9 @@ export const Setup = () => {
       setDraft(saved);
       return;
     }
-    // Nothing usable stored yet: suggest the built-in labels, and observe mode for a first install.
+    // Nothing usable stored yet: suggest the built-in labels.
     const base = firstRunRegistry();
-    setDraft({ ...saved, roles: base.roles, writeMode: "observe" });
+    setDraft({ ...saved, roles: base.roles });
   }, [saved, draft]);
 
   const fill = useFillRates(draft?.roles.map((r) => r.field) ?? []);
@@ -94,225 +94,211 @@ export const Setup = () => {
   return (
     <Flex
       flexDirection="column"
-      padding={32}
-      gap={24}
+      padding={24}
+      gap={16}
       style={{ maxWidth: 900 }}
     >
       <Flex flexDirection="column" gap={4}>
-        <Heading level={2}>Setup</Heading>
+        <Heading level={3}>Setup</Heading>
         <Text>
           Step {step + 1} of {STEPS.length}: {STEPS[step]}
         </Text>
       </Flex>
 
-      {step === 0 && (
-        <Surface padding={24}>
-          <Flex flexDirection="column" gap={12}>
-            <Heading level={3}>Severity from rules, in business terms</Heading>
-            <Paragraph>
-              You say how severe an event is, optionally depending on who owns
-              it (a business unit, an application, a tier). The app writes and
-              maintains the OpenPipeline that applies it.
-            </Paragraph>
-            <Paragraph>
-              <Strong>Nothing changes in your tenant during setup.</Strong>{" "}
-              Settings are saved in the app; events are touched only after you
-              publish and turn the route on.
-            </Paragraph>
-            <Flex gap={8}>
-              <Button
-                variant="accent"
-                color="primary"
-                onClick={() => setStep(1)}
-              >
-                Start
-              </Button>
-              <Button variant="emphasized" onClick={() => navigate("/help")}>
-                Read how it works first
-              </Button>
-              <Button variant="emphasized" onClick={() => navigate("/rules")}>
-                Skip for now
-              </Button>
-            </Flex>
+      <StepRow
+        n={1}
+        title={STEPS[0]}
+        status={step > 0 ? { label: "Done", tone: "success" } : undefined}
+        open={step === 0}
+        onToggle={step > 0 ? () => setStep(0) : undefined}
+      >
+        <Flex flexDirection="column" gap={12}>
+          <Paragraph>
+            You say how severe an event is, optionally depending on who owns it
+            (a business unit, an application, a tier). The app writes and
+            maintains the OpenPipeline that applies it.
+          </Paragraph>
+          <Paragraph>
+            <Strong>Nothing changes in your tenant during setup.</Strong>{" "}
+            Settings are saved in the app; events are touched only after you
+            publish and turn the route on.
+          </Paragraph>
+          <Flex gap={8}>
+            <Button variant="accent" color="primary" onClick={() => setStep(1)}>
+              Start
+            </Button>
+            <Button variant="emphasized" onClick={() => navigate("/help")}>
+              Read how it works first
+            </Button>
+            <Button variant="emphasized" onClick={() => navigate("/rules")}>
+              Skip for now
+            </Button>
           </Flex>
-        </Surface>
-      )}
+        </Flex>
+      </StepRow>
 
-      {step === 1 && (
-        <Surface padding={24}>
-          <Flex flexDirection="column" gap={16}>
-            <Heading level={3}>Which fields hold your labels?</Heading>
-            <LabelsExplainer />
-            <Paragraph>
-              The suggested fields are common defaults: change any that differ
-              in your tenant. Leave a field empty to switch that label off.
-            </Paragraph>
-            {draft.roles.map((role, i) => (
-              <Flex
-                key={role.role}
-                gap={16}
-                alignItems="flex-end"
-                flexWrap="wrap"
-              >
-                <Flex flexDirection="column" gap={2} style={{ width: 180 }}>
-                  <Paragraph>Label</Paragraph>
-                  <Strong>{role.label}</Strong>
-                </Flex>
-                <Flex flexDirection="column" gap={2} style={{ minWidth: 260 }}>
-                  <Paragraph>Field or tag</Paragraph>
-                  <TextInput
-                    value={role.field}
-                    placeholder="primary_tags.bu"
-                    onChange={(value) =>
-                      update({
-                        roles: draft.roles.map((r, j) =>
-                          j === i
-                            ? {
-                                ...r,
-                                field: value,
-                                enabled: value.trim() !== "",
-                              }
-                            : r,
-                        ),
-                      })
-                    }
-                  />
-                </Flex>
-                <Text>{rate(role.field)}</Text>
+      <StepRow
+        n={2}
+        title={STEPS[1]}
+        status={step > 1 ? { label: "Done", tone: "success" } : undefined}
+        open={step === 1}
+        onToggle={step > 1 ? () => setStep(1) : undefined}
+      >
+        <Flex flexDirection="column" gap={16}>
+          <LabelsExplainer />
+          <Paragraph>
+            The suggested fields are common defaults: change any that differ in
+            your tenant. Leave a field empty to switch that label off.
+          </Paragraph>
+          {draft.roles.map((role, i) => (
+            <Flex
+              key={role.role}
+              gap={16}
+              alignItems="flex-end"
+              flexWrap="wrap"
+            >
+              <Flex flexDirection="column" gap={2} style={{ width: 180 }}>
+                <Paragraph>Label</Paragraph>
+                <Strong>{role.label}</Strong>
               </Flex>
-            ))}
-            {error && <Paragraph>{error}</Paragraph>}
-            <Flex gap={8}>
-              <Button variant="emphasized" onClick={() => setStep(0)}>
-                Back
-              </Button>
-              <Button
-                variant="accent"
-                color="primary"
-                disabled={saving}
-                onClick={() => void saveAndNext()}
-              >
-                {saving ? "Saving..." : "Save and continue"}
-              </Button>
-              <Button variant="emphasized" onClick={() => navigate("/rules")}>
-                Skip for now
-              </Button>
-            </Flex>
-          </Flex>
-        </Surface>
-      )}
-
-      {step === 2 && (
-        <Surface padding={24}>
-          <Flex flexDirection="column" gap={20}>
-            <Heading level={3}>Which events, and what happens to them?</Heading>
-            <Paragraph>
-              This is for your default set of rules. If a team needs its own
-              severities later, add it on the Teams screen (the Profiles tab);
-              everyone else keeps using this one.
-            </Paragraph>
-            <MatcherField
-              value={draft.routeMatcher}
-              onChange={(routeMatcher) => update({ routeMatcher })}
-            />
-            <Flex flexDirection="column" gap={2} style={{ maxWidth: 420 }}>
-              <Paragraph>What it does to events</Paragraph>
-              <Select
-                value={draft.writeMode ?? "live"}
-                onChange={(v) => v && update({ writeMode: v })}
-              >
-                <Select.Content>
-                  <Select.Option value="observe">
-                    Observe first: record what it would set (recommended)
-                  </Select.Option>
-                  <Select.Option value="live">
-                    Live: set event.severity
-                  </Select.Option>
-                </Select.Content>
-              </Select>
-              <Text>
-                Observe lets you compare the proposed severities on the Results
-                screen before anything real changes. You can switch to live
-                later.
-              </Text>
-              {draft.writeMode === "observe" && <ObserveWarning />}
-            </Flex>
-            <Flex flexDirection="column" gap={2} style={{ maxWidth: 420 }}>
-              <Paragraph>Events with no rule</Paragraph>
-              <Select
-                value={draft.defaultSeverity.mode === "leave" ? "leave" : "set"}
-                onChange={(v) =>
-                  v &&
-                  update({
-                    defaultSeverity:
-                      v === "leave"
-                        ? { mode: "leave" }
-                        : {
-                            mode: "flag",
-                            value: draft.defaultSeverity.value ?? "3",
-                          },
-                  })
-                }
-              >
-                <Select.Content>
-                  <Select.Option value="leave">
-                    Leave their severity as it is (recommended)
-                  </Select.Option>
-                  <Select.Option value="set">
-                    Give them a severity, and flag them
-                  </Select.Option>
-                </Select.Content>
-              </Select>
-              {draft.defaultSeverity.mode !== "leave" && (
+              <Flex flexDirection="column" gap={2} style={{ minWidth: 260 }}>
+                <Paragraph>Field or tag</Paragraph>
                 <TextInput
-                  value={draft.defaultSeverity.value ?? ""}
-                  placeholder="Severity 1-5"
+                  value={role.field}
+                  placeholder="primary_tags.bu"
                   onChange={(value) =>
-                    update({ defaultSeverity: { mode: "flag", value } })
+                    update({
+                      roles: draft.roles.map((r, j) =>
+                        j === i
+                          ? {
+                              ...r,
+                              field: value,
+                              enabled: value.trim() !== "",
+                            }
+                          : r,
+                      ),
+                    })
                   }
                 />
-              )}
+              </Flex>
+              <Text>{rate(role.field)}</Text>
             </Flex>
-            {error && <Paragraph>{error}</Paragraph>}
-            <Flex gap={8}>
-              <Button variant="emphasized" onClick={() => setStep(1)}>
-                Back
-              </Button>
-              <Button
-                variant="accent"
-                color="primary"
-                disabled={saving}
-                onClick={() => void saveAndNext()}
-              >
-                {saving ? "Saving..." : "Save and finish"}
-              </Button>
-            </Flex>
+          ))}
+          {error && <Paragraph>{error}</Paragraph>}
+          <Flex gap={8}>
+            <Button variant="emphasized" onClick={() => setStep(0)}>
+              Back
+            </Button>
+            <Button
+              variant="accent"
+              color="primary"
+              disabled={saving}
+              onClick={() => void saveAndNext()}
+            >
+              {saving ? "Saving..." : "Save and continue"}
+            </Button>
+            <Button variant="emphasized" onClick={() => navigate("/rules")}>
+              Skip for now
+            </Button>
           </Flex>
-        </Surface>
-      )}
+        </Flex>
+      </StepRow>
 
-      {step === 3 && (
-        <Surface padding={24}>
-          <Flex flexDirection="column" gap={12}>
-            <Heading level={3}>Setup saved</Heading>
-            <Paragraph>
-              Next, add a rule for the events you care about most. Nothing
-              reaches an event until you publish and enable the route. You can
-              change any of this later in Settings or on the Teams screen, and
-              run this setup again from Help.
-            </Paragraph>
-            <Flex>
-              <Button
-                variant="accent"
-                color="primary"
-                onClick={() => navigate("/rules")}
-              >
-                Go to Rules
-              </Button>
-            </Flex>
+      <StepRow
+        n={3}
+        title={STEPS[2]}
+        status={step > 2 ? { label: "Done", tone: "success" } : undefined}
+        open={step === 2}
+        onToggle={step > 2 ? () => setStep(2) : undefined}
+      >
+        <Flex flexDirection="column" gap={20}>
+          <Paragraph>
+            This is for your default set of rules. If a team needs its own
+            severities later, add it on the Teams screen (the Profiles tab);
+            everyone else keeps using this one.
+          </Paragraph>
+          <MatcherField
+            value={draft.routeMatcher}
+            onChange={(routeMatcher) => update({ routeMatcher })}
+          />
+          <Flex flexDirection="column" gap={2} style={{ maxWidth: 420 }}>
+            <Paragraph>Events with no rule</Paragraph>
+            <Select
+              value={draft.defaultSeverity.mode === "leave" ? "leave" : "set"}
+              onChange={(v) =>
+                v &&
+                update({
+                  defaultSeverity:
+                    v === "leave"
+                      ? { mode: "leave" }
+                      : {
+                          mode: "flag",
+                          value: draft.defaultSeverity.value ?? "3",
+                        },
+                })
+              }
+            >
+              <Select.Content>
+                <Select.Option value="leave">
+                  Leave their severity as it is (recommended)
+                </Select.Option>
+                <Select.Option value="set">
+                  Give them a severity, and flag them
+                </Select.Option>
+              </Select.Content>
+            </Select>
+            {draft.defaultSeverity.mode !== "leave" && (
+              <TextInput
+                value={draft.defaultSeverity.value ?? ""}
+                placeholder="Severity 1-5"
+                onChange={(value) =>
+                  update({ defaultSeverity: { mode: "flag", value } })
+                }
+              />
+            )}
           </Flex>
-        </Surface>
-      )}
+          {error && <Paragraph>{error}</Paragraph>}
+          <Flex gap={8}>
+            <Button variant="emphasized" onClick={() => setStep(1)}>
+              Back
+            </Button>
+            <Button
+              variant="accent"
+              color="primary"
+              disabled={saving}
+              onClick={() => void saveAndNext()}
+            >
+              {saving ? "Saving..." : "Save and finish"}
+            </Button>
+          </Flex>
+        </Flex>
+      </StepRow>
+
+      <StepRow
+        n={4}
+        title={STEPS[3]}
+        status={step > 3 ? { label: "Done", tone: "success" } : undefined}
+        open={step === 3}
+        onToggle={step > 3 ? () => setStep(3) : undefined}
+      >
+        <Flex flexDirection="column" gap={12}>
+          <Paragraph>
+            Next, add a rule for the events you care about most. Nothing reaches
+            an event until you publish and enable the route. You can change any
+            of this later in Settings or on the Teams screen, and run this setup
+            again from Help.
+          </Paragraph>
+          <Flex>
+            <Button
+              variant="accent"
+              color="primary"
+              onClick={() => navigate("/rules")}
+            >
+              Go to Rules
+            </Button>
+          </Flex>
+        </Flex>
+      </StepRow>
     </Flex>
   );
 };

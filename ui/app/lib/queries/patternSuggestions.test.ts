@@ -2,7 +2,6 @@ import {
   buildPatternQuery,
   labelBefore,
   readSample,
-  refineGuess,
   toThresholdPatterns,
 } from "./patternSuggestions";
 
@@ -15,7 +14,7 @@ describe("toThresholdPatterns", () => {
       ),
     ).toEqual([
       {
-        pattern: "DATA 'The error rate increased to 'DOUBLE:sa_v",
+        pattern: "DATA 'The error rate increased to 'INT:sa_v",
         label: "The error rate increased to ",
         approximated: false,
       },
@@ -37,7 +36,7 @@ describe("toThresholdPatterns", () => {
     );
     expect(got.map((g) => g.pattern)).toEqual([
       expect.stringMatching(/^DATA '.*threshold of 'INT:sa_v$/),
-      "DATA 'Triggering Value: 'DOUBLE:sa_v",
+      "DATA 'Triggering Value: 'INT:sa_v",
     ]);
     expect(got.every((g) => !g.pattern.includes("Alert description"))).toBe(
       true,
@@ -100,20 +99,6 @@ describe("labelBefore", () => {
 
   it("cuts after a quote, which would need escaping in a pattern", () => {
     expect(labelBefore("it's value is ")).toBe("s value is ");
-  });
-});
-
-describe("refineGuess", () => {
-  it("switches a guessed INT to DOUBLE when the sample number has decimals", () => {
-    expect(refineGuess("DATA ' Value: 'INT:sa_v", "40.52134005228678")).toBe(
-      "DATA ' Value: 'DOUBLE:sa_v",
-    );
-    expect(refineGuess("DATA ' Value: 'INT:sa_v", "10")).toBe(
-      "DATA ' Value: 'INT:sa_v",
-    );
-    expect(refineGuess("DATA ' Value: 'INT:sa_v", null)).toBe(
-      "DATA ' Value: 'INT:sa_v",
-    );
   });
 });
 

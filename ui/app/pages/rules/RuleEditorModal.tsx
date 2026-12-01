@@ -8,6 +8,10 @@ import { TextInput } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Modal } from "@dynatrace/strato-components/overlays";
 
+import { StepRow } from "../../components/StepRow";
+import { severityText } from "../../components/SeverityBadge";
+import type { StepState } from "../../components/steps";
+
 import {
   buildCandidate,
   type FormValues,
@@ -61,6 +65,8 @@ interface Props {
   detectorName: (id: string) => string;
   persist: (next: Rule[]) => Promise<void>;
   onClose: () => void;
+  /** Called with the saved rule, after it was persisted and before the dialog closes. */
+  onSaved?: (rule: Rule) => void;
 }
 
 /**
@@ -80,6 +86,7 @@ export const RuleEditorModal = ({
   detectorName,
   persist,
   onClose,
+  onSaved,
 }: Props) => {
   const navigate = useNavigate();
   const { kind, editing, target } = request;
@@ -186,10 +193,27 @@ export const RuleEditorModal = ({
       setFormIssues(result.issues);
       return;
     }
-    if (await run(result.next)) onClose();
+    if (await run(result.next)) {
+      onSaved?.(result.candidate);
+      onClose();
+    }
   };
 
   const noun = isDefault ? "rule" : "exception";
+
+  // The step that is open (0 = all closed). A rule that reads a number has two more steps.
+  const [step, setStep] = useState(1);
+  const totalSteps = ruleType === "threshold" ? 4 : 2;
+  const matchSummary: StepState | undefined =
+    matchMode === "event" && eventName.trim() !== ""
+      ? { label: eventName.trim(), tone: "neutral" }
+      : matchMode === "detector" && detectorId !== null
+        ? { label: detectorName(detectorId), tone: "neutral" }
+        : undefined;
+  const severityStatus: StepState | undefined =
+    ruleType === "keyed"
+      ? { label: severityText(severity), tone: "neutral" }
+      : { label: "From a number", tone: "neutral" };
 
   return (
     <Modal
@@ -211,7 +235,7 @@ export const RuleEditorModal = ({
                 ? "Save changes"
                 : `Add ${noun}`}
           </Button>
-          <Button variant="emphasized" onClick={onClose}>
+          <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
           {saveState === "error" && saveError && (
@@ -220,10 +244,166 @@ export const RuleEditorModal = ({
         </Flex>
       }
     >
-      <Flex flexDirection="column" gap={24}>
+      <Flex flexDirection="column" gap={16}>
+        <StepRow
+          n={1}
+          title="What to match"
+          status={matchSummary}
+          open={step === 1}
+          onToggle={() => setStep(step === 1 ? 0 : 1)}
+          total={totalSteps}
+          onNext={() => setStep(2)}
+        >
+          <Flex flexDirection="column" gap={16}>
+            <TargetPicker
+              matchMode={matchMode}
+              setMatchMode={setMatchMode}
+              eventName={eventName}
+              setEventName={setEventName}
+              detectorId={detectorId}
+              setDetectorId={setDetectorId}
+              eventCatalogue={eventCatalogue}
+              detectors={detectors}
+              usedEventNames={usedEventNames}
+              eventNameBlankHint={
+                isDefault
+                  ? "Required for a rule -- a rule always targets one event or detector."
+                  : "Optional -- leave blank to apply across every event, constrained only by the conditions below."
+              }
+            />
+
+            {!isDefault && (
+              <Flex flexDirection="column" gap={8}>
+                <Paragraph>Conditions (at least one required)</Paragraph>
+                {usableRoles(registry).length === 0 && (
+                  <Flex alignItems="center" gap={12} flexFlow="wrap">
+                    <Paragraph>
+                      No labels are set up, so there is nothing to match on. Map
+                      and save your labels in Settings first.
+                    </Paragraph>
+                    <Button
+                      variant="accent"
+                      color="primary"
+                      onClick={() => {
+                        onClose();
+                        navigate("/settings");
+                      }}
+                    >
+                      Go to Settings
+                    </Button>
+                  </Flex>
+                )}
+                {conditions.map((c, i) => (
+                  <ConditionRow
+                    key={i}
+                    registry={registry}
+                    condition={c}
+                    otherUsedRoles={conditions
+                      .filter((_, idx) => idx !== i)
+                      .map((cc) => cc.role)
+                      .filter((r): r is string => r !== null)}
+                    onChange={(next) =>
+                      setConditions((prev) =>
+                        prev.map((x, idx) => (idx === i ? next : x)),
+                      )
+                    }
+                    onRemove={() =>
+                      setConditions((prev) =>
+                        prev.filter((_, idx) => idx !== i),
+                      )
+                    }
+                  />
+                ))}
+                {/* One condition at first; the next appears once this one has a label. */}
+                {conditions.length < registry.maxConditionsPerRule &&
+                  conditions.every((c) => c.role !== null) && (
+                    <Flex>
+                      <Button
+                        variant="emphasized"
+                        onClick={() =>
+                          setConditions((prev) => [...prev, emptyCondition()])
+                        }
+                      >
+                        + Add another condition
+                      </Button>
+                    </Flex>
+                  )}
+              </Flex>
+            )}
+          </Flex>
+        </StepRow>
+
+        <StepRow
+          n={2}
+          title="Severity"
+          status={severityStatus}
+          open={step === 2}
+          onToggle={() => setStep(step === 2 ? 0 : 2)}
+          total={totalSteps}
+          onNext={() => setStep(3)}
+        >
+          <Flex flexDirection="column" gap={16}>
+            <RuleTypePicker value={ruleType} onChange={setRuleType} />
+
+            {ruleType === "keyed" && (
+              <Flex flexDirection="column" gap={2} style={{ maxWidth: 260 }}>
+                <SeverityPicker value={severity} onChange={setSeverity} />
+              </Flex>
+            )}
+          </Flex>
+        </StepRow>
+
+        {ruleType === "threshold" && (
+          <>
+            <StepRow
+              n={3}
+              title="Find the number in the event"
+              open={step === 3}
+              onToggle={() => setStep(step === 3 ? 0 : 3)}
+              total={totalSteps}
+              onNext={() => setStep(4)}
+            >
+              <ThresholdEditor
+                section="find"
+                eventName={matchMode === "event" ? eventName : null}
+                detectorId={matchMode === "detector" ? detectorId : null}
+                targetsDetector={matchMode === "detector"}
+                onPatternBlock={setPatternBlock}
+                patternPresetId={patternPresetId}
+                setPatternPresetId={setPatternPresetId}
+                parsePattern={parsePattern}
+                setParsePattern={setParsePattern}
+                bounds={thresholdBounds}
+                setBounds={setThresholdBounds}
+              />
+            </StepRow>
+            <StepRow
+              n={4}
+              title="Set the values"
+              open={step === 4}
+              onToggle={() => setStep(step === 4 ? 0 : 4)}
+              total={totalSteps}
+            >
+              <ThresholdEditor
+                section="bounds"
+                eventName={matchMode === "event" ? eventName : null}
+                detectorId={matchMode === "detector" ? detectorId : null}
+                targetsDetector={matchMode === "detector"}
+                onPatternBlock={setPatternBlock}
+                patternPresetId={patternPresetId}
+                setPatternPresetId={setPatternPresetId}
+                parsePattern={parsePattern}
+                setParsePattern={setParsePattern}
+                bounds={thresholdBounds}
+                setBounds={setThresholdBounds}
+              />
+            </StepRow>
+          </>
+        )}
+
         <Flex flexDirection="column" gap={2}>
           <Paragraph>
-            Name (optional -- defaults to the target
+            Name (optional, defaults to the target
             {isDefault ? "" : " and conditions"})
           </Paragraph>
           <TextInput
@@ -234,102 +414,6 @@ export const RuleEditorModal = ({
             }
           />
         </Flex>
-
-        <TargetPicker
-          matchMode={matchMode}
-          setMatchMode={setMatchMode}
-          eventName={eventName}
-          setEventName={setEventName}
-          detectorId={detectorId}
-          setDetectorId={setDetectorId}
-          eventCatalogue={eventCatalogue}
-          detectors={detectors}
-          usedEventNames={usedEventNames}
-          eventNameBlankHint={
-            isDefault
-              ? "Required for a rule -- a rule always targets one event or detector."
-              : "Optional -- leave blank to apply across every event, constrained only by the conditions below."
-          }
-        />
-
-        {!isDefault && (
-          <Flex flexDirection="column" gap={8}>
-            <Paragraph>Conditions (at least one required)</Paragraph>
-            {usableRoles(registry).length === 0 && (
-              <Flex alignItems="center" gap={12} flexFlow="wrap">
-                <Paragraph>
-                  No labels are set up, so there is nothing to match on. Map and
-                  save your labels in Settings first.
-                </Paragraph>
-                <Button
-                  variant="accent"
-                  color="primary"
-                  onClick={() => {
-                    onClose();
-                    navigate("/settings");
-                  }}
-                >
-                  Go to Settings
-                </Button>
-              </Flex>
-            )}
-            {conditions.map((c, i) => (
-              <ConditionRow
-                key={i}
-                registry={registry}
-                condition={c}
-                otherUsedRoles={conditions
-                  .filter((_, idx) => idx !== i)
-                  .map((cc) => cc.role)
-                  .filter((r): r is string => r !== null)}
-                onChange={(next) =>
-                  setConditions((prev) =>
-                    prev.map((x, idx) => (idx === i ? next : x)),
-                  )
-                }
-                onRemove={() =>
-                  setConditions((prev) => prev.filter((_, idx) => idx !== i))
-                }
-              />
-            ))}
-            {/* One condition at first; the next appears once this one has a label. */}
-            {conditions.length < registry.maxConditionsPerRule &&
-              conditions.every((c) => c.role !== null) && (
-                <Flex>
-                  <Button
-                    variant="emphasized"
-                    onClick={() =>
-                      setConditions((prev) => [...prev, emptyCondition()])
-                    }
-                  >
-                    + Add another condition
-                  </Button>
-                </Flex>
-              )}
-          </Flex>
-        )}
-
-        <RuleTypePicker value={ruleType} onChange={setRuleType} />
-
-        {ruleType === "keyed" ? (
-          <Flex flexDirection="column" gap={2} style={{ maxWidth: 160 }}>
-            <Paragraph>Severity</Paragraph>
-            <SeverityPicker value={severity} onChange={setSeverity} />
-          </Flex>
-        ) : (
-          <ThresholdEditor
-            eventName={matchMode === "event" ? eventName : null}
-            detectorId={matchMode === "detector" ? detectorId : null}
-            targetsDetector={matchMode === "detector"}
-            onPatternBlock={setPatternBlock}
-            patternPresetId={patternPresetId}
-            setPatternPresetId={setPatternPresetId}
-            parsePattern={parsePattern}
-            setParsePattern={setParsePattern}
-            bounds={thresholdBounds}
-            setBounds={setThresholdBounds}
-          />
-        )}
 
         {formIssues.length > 0 && (
           <Flex flexDirection="column" gap={2}>

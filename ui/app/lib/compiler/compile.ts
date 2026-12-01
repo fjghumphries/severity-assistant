@@ -125,9 +125,7 @@ export function compile(
   }
 
   // Phase 4 -- the combiner. Always present, even for an empty rule set (an inert pipeline).
-  processors.push(
-    buildFinalCombinerProcessor(registry.defaultSeverity, registry.writeMode),
-  );
+  processors.push(buildFinalCombinerProcessor(registry.defaultSeverity));
 
   const syntaxErrors = checkProcessorSyntax(processors);
   if (syntaxErrors.length > 0) {

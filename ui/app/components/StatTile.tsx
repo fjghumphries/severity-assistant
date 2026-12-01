@@ -1,7 +1,7 @@
 import React from "react";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
-import { Text } from "@dynatrace/strato-components/typography";
+import { Heading, Text } from "@dynatrace/strato-components/typography";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 
 /** What a number means, so colour carries information rather than decoration: a count of zero is
@@ -50,16 +50,9 @@ export const StatTile = ({
       <Surface padding={12} elevation={active ? "raised" : "flat"}>
         <Flex alignItems="baseline" gap={12} justifyContent="space-between">
           <Text>{label}</Text>
-          <Text
-            textStyle="base-emphasized"
-            style={{
-              fontSize: 24,
-              lineHeight: "28px",
-              color: TONE_COLOR[tone],
-            }}
-          >
+          <Heading level={4} style={{ color: TONE_COLOR[tone] }}>
             {value}
-          </Text>
+          </Heading>
         </Flex>
       </Surface>
     </button>

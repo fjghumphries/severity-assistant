@@ -3,6 +3,40 @@
 Newest first. Release notes with the downloads are on the
 [Releases page](https://github.com/fjghumphries/severity-assistant/releases).
 
+### 0.2.9 (2026-12-01)
+
+**Fixed**
+- **The "Working with many profiles" Help question was never shown** (its topic was missing from the list, since 0.2.8). It appears now.
+
+**Documentation**
+- Help has new questions on creating a rule or an exception, and on what the severity levels mean; the answers on saving versus publishing and on undoing a publish describe the new Pipeline steps.
+- **Permissions corrected in the README and Help.** The example IAM policy limited `settings:objects:read` to the two OpenPipeline schemas, which also blocked reading anomaly detectors (`builtin:davis.anomaly-detectors`): the detector picker came up empty. It now has a separate read-only statement for them, lists the exact eight scopes the app requests, and names what the app itself does not need (`openpipeline:configurations:*`, `settings:schemas:read`, `davis:analyzers:read`, `storage:files:*`). The policy adds read-only `settings:schemas:read` and `openpipeline:configurations:read` for people who review the generated pipeline and route in Settings, and a view-only variant. New Help question "What permissions do people need?".
+
+**Removed**
+- **Observe mode.** The per-profile switch that wrote `sa.proposed_severity` instead of `event.severity` is gone, together with its warnings, the Observe filter and tab on Profiles and the Results handling. A profile that was in observe mode writes `event.severity` the next time it is published, and a pipeline already deployed keeps recording `sa.proposed_severity` until then. To try rules on real traffic, give a profile a narrow matcher.
+
+**Changed**
+- **Results is now called Validate** (the page address is unchanged).
+- **Severity by value reads whole numbers.** Suggested patterns and the Help example use `INT:sa_v` instead of `DOUBLE`: a value such as 75.18 is read as 75.
+- **Backup / Restore** replaces "Backup, restore and technical details", and after a successful publish a button downloads a backup of the pipeline that is now live.
+- **Severity names follow Dynatrace's standard:** 1 Critical, 2 Major, 3 Minor, 4 Warning, 5 Informational (the app said High, Medium, Low and Info). Help now notes that problems show only severities 1 to 3 and never decrease.
+- **Severity chips carry the filled diamond the Problems app uses**, one colour per level, so severity does not rely on colour alone.
+- Profile statuses in the profile list and on the Profiles tab refresh after you publish, route, restore or uninstall, so warnings no longer linger until a manual refresh. The status marks in the profile list are larger icons: Strato's warning and critical icons, a green tick for live and a neutral dot for deployed.
+- **New profile** in the header is highlighted with a plus icon. Buttons on the Rules screen use the default style instead of the dark one.
+- **By-value levels are coloured chips** in the Severity column and above the editor's value inputs, like fixed severities.
+- **A calmer rule editor.** "Match on" and "Severity: Fixed / From a number in the event" are segmented controls; the number-reading setup is two steps (find the number, then set the bounds), with the pattern and its test behind a "Pattern and test" button unless you write your own; the four bounds sit in one row with their severity marks; the name field moved to the bottom.
+- **Explain an event is always visible on Rules**, restyled as a panel with the result beside the inputs. "...or pick one seen in the last 2 hours" is now "Browse recent".
+- **Page headers are compact:** a smaller title, the screen's description behind an info icon, tighter page spacing.
+- **Native look across the app.** Pipeline is three numbered steps (Publish, Send events to it, Check the result), always open, with Backup / Restore and Uninstall tucked under one Maintenance row. The rule editor is a numbered, step-by-step flow with Next. Setup uses the same numbered steps. Settings and Help have a left list of sections with one on the right. Validate's scope is a segmented control. Content is left-aligned instead of centred.
+- **By-value rules show their bounds in the Severity column:** a diamond, the severity name and the value for each level that is set (for example Critical >= 70, Major >= 50), instead of one line of text.
+- **Rules rows have one main button and a "more" menu** (Add exception, Delete rule) instead of three buttons. The coverage tiles became one line of text, and the stat cards use Strato headings instead of fixed pixel sizes.
+- **The strip above Rules, Pipeline and Validate is the one place that says "Changes not deployed"**: its chip leads to Pipeline, and the duplicate yellow banner is gone there. "All profiles" moved into the title row.
+- **New profile** now lives on the Profiles screen only (it was also in the header).
+- After saving an exception, its event or detector row stays open.
+- **The "Go to Rules / Pipeline / Validate / Profiles" buttons in page headers are gone:** the tabs at the top already say where to go. Banners that point at a specific unfinished step keep their buttons.
+- **"Changes not deployed" is shown per profile.** A profile that is live but whose rules changed since it was published no longer shows a green tick: the profile list and the Profiles table compare each deployed pipeline with what its current rules would produce (a new status and filter option, counted under Needs attention).
+- **Publishing is one click when the route is off.** The change list is already on screen, so "Publish changes" writes the pipeline directly; the extra "Confirm write" step stays only when the route is live, because events change at once.
+
 ### 0.2.8 (2026-12-01)
 
 **Added**

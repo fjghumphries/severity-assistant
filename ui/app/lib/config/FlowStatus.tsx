@@ -19,6 +19,7 @@ import { describeRouteStateFor } from "../deploy/routing";
 import type { DeployKind, RouteKind } from "../deploy/nextStep";
 import { useEffectiveRegistry, useProfiles } from "./ProfileContext";
 import { useRules } from "./useRules";
+import { DEPLOYMENT_CHANGED_KEY, notifyStateChanged } from "./stateEvents";
 
 /** Whether what is deployed matches what the saved rules and settings would compile to. */
 export interface DeployState extends StepState {
@@ -75,7 +76,12 @@ export const FlowStatusProvider = ({
   const [live, setLive] = useState<LivePipeline | null | undefined>(undefined);
   const customId = registry?.pipelineCustomId;
 
-  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  const refresh = useCallback(() => {
+    setVersion((v) => v + 1);
+    // Publishing, routing, restoring and uninstalling change what is live without touching App
+    // State, so announce it: the profile list and the Profiles table re-read what is deployed.
+    notifyStateChanged(DEPLOYMENT_CHANGED_KEY);
+  }, []);
 
   useEffect(() => {
     if (!customId) return;
