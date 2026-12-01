@@ -6,7 +6,7 @@ or team; the app generates and maintains the OpenPipeline pipeline for Dynatrace
 
 [![The Rules screen with All profiles selected: every rule and exception across profiles, with filters, and each severity as a coloured chip, fixed or by value such as Critical >= 70, Major >= 60](rules_screenshot.png)](rules_screenshot.png)
 
-> **Evaluation build, not a supported Dynatrace product.** Use a non-production tenant first. Questions
+> **Field created and maintained, not a supported Dynatrace product.** Use a non-production tenant first. Questions
 > and feedback go to this repository's issues.
 
 ## Why this app?
@@ -179,7 +179,7 @@ Settings, so the next publish does not overwrite it.
 
 **Cost.** Using the app consumes query capacity: it queries events when you open it. The rule
 screens and label fill rates look at the last two hours; the Validate screen looks at 24 hours by default
-(a few GB scanned on a busy tenant) and offers other windows.
+(a few GB scanned on a busy tenant) and offers other windows. Shouldn't amount to much
 
 The app id is `my.severity.assistant`.
 
