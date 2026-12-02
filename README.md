@@ -66,6 +66,23 @@ and nothing for the HR Portal's test environment.
 This separates **detection** from **severity policy**: detect the failure-rate condition once, then
 decide how serious it is according to the business, the service, the environment and the measured value.
 
+## Screenshots
+
+**Rules for one profile, with an exception.** Each row is an event or anomaly detector with its severity; an
+exception (here Stage = dev) sits underneath and overrides it for that label.
+
+[![Rules for a profile: rows per event or detector with their severity, and one exception on Stage = dev that sets Major](screenshot-rules-exception.png)](screenshot-rules-exception.png)
+
+**Editing a rule.** What to match, then a severity that is fixed or read from a number in the event text, with the
+thresholds for each severity and a test against a real description.
+
+[![The rule editor for a by-value rule: event name, severity from a number in the event, the pattern and its test, and thresholds for Critical and Major](screenshot-rule-editor.png)](screenshot-rule-editor.png)
+
+**Validate.** How many events the app processed and changed, events over time by severity and by pipeline, and a flow
+from the severity events arrived with, through what decided the new one, to the severity they ended with.
+
+[![The Validate screen: counts of processed and modified events, events over time, and a flow diagram from arrived severity through rule or exception to the final severity](screenshot-validate.png)](screenshot-validate.png)
+
 ## How it works
 
 A first visit starts a short **Setup** (which field holds each label, which events the app takes), which
