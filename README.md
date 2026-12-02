@@ -82,6 +82,26 @@ how serious it is by business unit, application, environment and the measured va
 
 [![The Validate screen: counts of processed and modified events, events over time, and a flow diagram from arrived severity through rule or exception to the final severity](screenshot-validate.png)](screenshot-validate.png)
 
+## Limits
+
+| Limit | What it means |
+|---|---|
+| **100 profiles per tenant** | Each profile is its own pipeline and route. Prefer one profile with exceptions over many near-identical ones. |
+| **About 990 exceptions per profile** | One processor each, against the platform's limit of 1,000. The app refuses to publish something that would not fit. |
+| **4 conditions per rule** | A rule or exception can test up to four labels. |
+| **Event names: exact, starts with, contains** | Patterns ignore case and need at least 3 characters. An exact name beats a pattern; between patterns the longer one wins. |
+| **Recent events only** | Quickstart, the rule editor and fill rates look at the last 2 hours; Validate at 24 hours by default. |
+
+Also worth knowing:
+
+- **Routing is first-match-wins.** A profile that takes every event (matcher `true`) makes routes below it,
+  including other teams' pipelines, stop receiving them. Give a profile a narrow matcher; the app asks you to
+  confirm before you choose "All events".
+- **Severity by value depends on stable event descriptions.** If a detector changes the wording or number
+  format, update and retest the pattern before publishing.
+- **Not supported:** pipeline groups, bucket assignment and Dynatrace Spaces.
+- The full list of limits is on the Help page.
+
 ## How it works
 
 A first visit starts a short **Setup** (map your labels, create a first profile), which you can skip and run again
@@ -216,41 +236,6 @@ for the exact request. A custom app's id must start with `my.`; this one does.
 
 > **Status:** installing this zip through the Registry API has not yet been verified end to end by the
 > maintainers. If it does not work for you, use Option A and please open an issue.
-
-## Try it safely
-
-Use a non-production tenant and a narrow test profile.
-
-1. **Map one or two labels you already use** in the **Setup** wizard.
-2. **Create a profile with a narrow matcher** that selects only your test event, for example
-   `matchesValue(event.name, "MYTEST-*")`. The first profile Setup creates starts on an opt-in matcher (events
-   with `sa.optin = true`), so it touches nothing until you choose. Do not pick "All events" for a test: the
-   route would take every event in the tenant.
-3. **Add a rule and an exception**, review the diff, publish and enable the route. Check the outcome on
-   **Validate**, or with:
-
-   ```
-   fetch dt.davis.events, from:-24h
-   | filter isNotNull(sa.source)
-   | summarize events = count(),
-       by:{event.name, sa.source, sa.original_severity, event.severity}
-   | sort events desc
-   ```
-
-When you are done, uninstall the profile's pipeline on **Pipeline** and remove the profile on **Profiles** (or use
-**Settings > Remove and reset**). Questions and feedback are welcome as issues on this repository.
-
-## Known limitations
-
-- **Pipeline groups, bucket assignment and Dynatrace Spaces** are not supported.
-- **Routing is first-match-wins.** A profile that takes every event (matcher `true`) makes routes below it,
-  including other teams' pipelines, stop receiving them. Give a profile a narrow matcher; the app asks you to
-  confirm before you choose "All events".
-- **Limits:** about 990 exceptions per profile (one processor each, against a platform limit of 1,000), up to 4
-  conditions per rule. The app refuses to publish something that would not fit. The full list is on the Help page.
-- **Severity by value depends on stable event descriptions.** If a detector changes the wording or number format,
-  update and retest the pattern before publishing.
-- **Test against a saved, routed pipeline**, not OpenPipeline Preview.
 
 ## Contributing
 
