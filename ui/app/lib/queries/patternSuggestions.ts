@@ -71,7 +71,7 @@ export function labelBefore(literal: string): string {
 /**
  * Turns one extracted pattern into threshold patterns, one per number it can read. Each is short and
  * anchored on the label before the number, so it does not depend on the rest of the description:
- * `DATA 'Triggering Value: 'DOUBLE:sa_v`. Every numeric capture is read as INT (a whole number: DPL stops at the decimal point, so 75.18 reads as 75). If the
+ * `DATA? 'Triggering Value: 'INT:sa_v` (`DATA?` because a bare `DATA` needs at least one character before the label, so a description that starts with it would read nothing). Every numeric capture is read as INT (a whole number: DPL stops at the decimal point, so 75.18 reads as 75). If the
  * pattern has no numeric capture, every captured value with a label is offered as a flagged guess (INT
  * reads the digits and stops at a percent sign). A pattern with nothing to read gives [].
  */
@@ -91,7 +91,7 @@ export function toThresholdPatterns(
     const label = labelled(i);
     if (label === null) return;
     out.push({
-      pattern: `DATA '${label}'INT:sa_v`,
+      pattern: `DATA? '${label}'INT:sa_v`,
       label,
       approximated: false,
     });
@@ -103,7 +103,11 @@ export function toThresholdPatterns(
     if (t.kind !== "capture") return;
     const label = labelled(i);
     if (label === null) return;
-    out.push({ pattern: `DATA '${label}'INT:sa_v`, label, approximated: true });
+    out.push({
+      pattern: `DATA? '${label}'INT:sa_v`,
+      label,
+      approximated: true,
+    });
   });
   return out;
 }

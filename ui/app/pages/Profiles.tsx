@@ -604,13 +604,17 @@ export const Profiles = () => {
         id: "issue",
         header: "Main issue",
         accessor: (row: FleetRow) => profileIssue(row)?.text ?? "",
+        minWidth: 320,
         cell: ({ rowData }: { rowData: FleetRow }) => {
           const issue = profileIssue(rowData);
           if (!issue) return <Text>-</Text>;
+          // Wrapped, never cut off: the text is the whole point of the column.
           return (
-            <HealthIndicator status={issue.tone}>
-              <HealthIndicator.Label>{issue.text}</HealthIndicator.Label>
-            </HealthIndicator>
+            <span title={issue.text} style={{ whiteSpace: "normal" }}>
+              <HealthIndicator status={issue.tone}>
+                <HealthIndicator.Label>{issue.text}</HealthIndicator.Label>
+              </HealthIndicator>
+            </span>
           );
         },
       },

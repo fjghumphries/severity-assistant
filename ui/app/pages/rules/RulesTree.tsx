@@ -346,10 +346,11 @@ export const RulesTree = ({
       id: "actions",
       header: "",
       accessor: (row: Row) => row.key,
+      minWidth: 300,
       cell: ({ rowData }: { rowData: Row }) => {
         const def = rowData.group.default;
         return (
-          <Flex gap={8} flexWrap="wrap">
+          <Flex gap={8} flexWrap="nowrap">
             {def ? (
               <Button
                 variant="default"
@@ -373,31 +374,32 @@ export const RulesTree = ({
                 Set severity
               </Button>
             )}
-            <Menu>
-              <Menu.Trigger>
-                <Button variant="default" aria-label="More actions">
-                  <Button.Prefix>
-                    <DotMenuIcon />
-                  </Button.Prefix>
-                </Button>
-              </Menu.Trigger>
-              <Menu.Content>
-                <Menu.Item
-                  onSelect={() =>
-                    setEditor({
-                      kind: "exception",
-                      editing: null,
-                      target: targetOf(rowData.group),
-                    })
-                  }
-                  disabled={busy}
-                >
-                  <Menu.Prefix>
-                    <PlusIcon />
-                  </Menu.Prefix>
-                  Add exception
-                </Menu.Item>
-                {def && (
+            <Button
+              variant="default"
+              disabled={busy}
+              onClick={() =>
+                setEditor({
+                  kind: "exception",
+                  editing: null,
+                  target: targetOf(rowData.group),
+                })
+              }
+            >
+              <Button.Prefix>
+                <PlusIcon />
+              </Button.Prefix>
+              Exception
+            </Button>
+            {def && (
+              <Menu>
+                <Menu.Trigger>
+                  <Button variant="default" aria-label="More actions">
+                    <Button.Prefix>
+                      <DotMenuIcon />
+                    </Button.Prefix>
+                  </Button>
+                </Menu.Trigger>
+                <Menu.Content>
                   <Menu.Item
                     onSelect={() =>
                       setDeleting({ rule: def, label: rowData.name })
@@ -409,9 +411,9 @@ export const RulesTree = ({
                     </Menu.Prefix>
                     Delete rule
                   </Menu.Item>
-                )}
-              </Menu.Content>
-            </Menu>
+                </Menu.Content>
+              </Menu>
+            )}
           </Flex>
         );
       },

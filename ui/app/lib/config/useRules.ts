@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useAppState, useSetAppState } from "@dynatrace-sdk/react-hooks";
 import { isNotFound } from "@dynatrace-sdk/client-state";
 import { Rule } from "../types/rule";
@@ -56,6 +57,16 @@ export function useRules() {
     }
   }
 
+  // While a refetch is in flight `data` can be undefined for a moment. Returning [] then would empty
+  // the whole rules table on every toggle, move and delete and refill it a beat later (the "screen
+  // refreshes completely" flash). Keep the last good rules for this key until new ones arrive.
+  const lastGood = useRef<{ key: string; rules: Rule[] } | null>(null);
+  const key = rulesKeyFor(profileId);
+  if (rules !== null) lastGood.current = { key, rules };
+  const shown =
+    rules ??
+    (lastGood.current?.key === key && !isError ? lastGood.current.rules : null);
+
   const notFound = isError && looksLikeMissingKey(error?.message, errorDetails);
 
   // Same "settled" pattern as useRegistry.ts: useAppState's isLoading does not reliably flip
@@ -63,8 +74,8 @@ export function useRules() {
   const settled = isSuccess || isError;
 
   return {
-    rules: rules ?? [],
-    exists: rules !== null,
+    rules: shown ?? [],
+    exists: shown !== null,
     isLoading: !settled,
     isError: isError && !notFound,
     error: parseError ?? error?.message,

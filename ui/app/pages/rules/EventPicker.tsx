@@ -160,19 +160,9 @@ export const EventPickerModal = ({
       }
     >
       <Flex flexDirection="column" gap={12}>
-        <Text>
-          Event names seen in the last 2 hours. &quot;Already targeted&quot;
-          means another rule in this profile already uses that name: two rules
-          cannot target the same event.
-        </Text>
         {patterns.length > 0 && (
           <Flex flexDirection="column" gap={8}>
-            <Strong>Names that follow a pattern</Strong>
-            <Text>
-              Many events share the same wording and differ only in a part such
-              as the host. One &quot;starts with&quot; rule covers all of them,
-              so you do not need one rule per host.
-            </Text>
+            <Strong>Patterns (last 2 hours)</Strong>
             {patterns.map((p) => {
               const inUse = usedTargets.has(
                 eventTargetKey({
@@ -191,20 +181,14 @@ export const EventPickerModal = ({
                     <Text>
                       <Strong>{targetText("startsWith", p.prefix)}</Strong>
                     </Text>
-                    <Text textStyle="small">
-                      {p.names} different names, {p.occurrences} events, for
-                      example &quot;{p.examples[0]}&quot;
-                    </Text>
-                    {p.detectorId !== null && onUseDetector && (
+                    <span title={`For example "${p.examples[0]}"`}>
                       <Text textStyle="small">
-                        All from the anomaly detector{" "}
-                        <Strong>
-                          {detectorLabel?.(p.detectorId) ?? "(unnamed)"}
-                        </Strong>
-                        : matching on the detector covers every host and does
-                        not depend on the wording.
+                        {p.names} names, {p.occurrences} events
+                        {p.detectorId !== null && onUseDetector
+                          ? `, all from detector ${detectorLabel?.(p.detectorId) ?? "(unnamed)"}`
+                          : ""}
                       </Text>
-                    )}
+                    </span>
                   </Flex>
                   {inUse ? (
                     <Chip color="warning" size="condensed">
@@ -239,10 +223,10 @@ export const EventPickerModal = ({
             onChange={setSearch}
           />
           <Button variant="emphasized" onClick={() => setHideUsed(!hideUsed)}>
-            {hideUsed ? "Show all" : "Hide already targeted"}
+            {hideUsed ? "Show all" : "Hide targeted"}
           </Button>
           <Text>
-            {rows.length} of {eventCatalogue.length}
+            {rows.length} of {eventCatalogue.length} names, last 2 hours
           </Text>
         </Flex>
         {rows.length === 0 ? (

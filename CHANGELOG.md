@@ -3,6 +3,19 @@
 Newest first. Release notes with the downloads are on the
 [Releases page](https://github.com/fjghumphries/severity-assistant/releases).
 
+### 0.3.2 (2026-12-02)
+
+**Fixed**
+- **"Could not read routing: found 0" on a tenant that never saved a route.** The app now creates the routing settings object the first time a route is enabled, instead of failing.
+- **Suggested by-value patterns read nothing when the description starts with the label** (e.g. "The error rate increased to 1.94 %"): a plain `DATA` in front needs at least one character before the label. Suggestions now use `DATA?`, and the pattern test says so when it sees this. Patterns already saved with `DATA` keep the problem until edited. The by-value editor is one block instead of two more steps.
+- Rules: the Browse events dialog lost its explanatory paragraphs. Patterns are one line each (name, count, example on hover) and the list says "N names, last 2 hours" once.
+- Rules: the rule and exception editor is one plain form instead of expanding steps: "Applies to" (from a row's + Exception, the event or detector is a fixed line with Change), "Only when the event has" (exceptions), and a highlighted "Then set severity to" block.
+- Rules: **+ Exception** is now a button on every rule row, always visible, instead of hidden in the three-dots menu (which keeps only Delete rule). It starts the exception already on that row's event or detector.
+- Rules: switching a rule on or off, moving or deleting no longer blanks and redraws the whole table; the list stays on screen while the change saves.
+- **A banner about "the pipeline" appeared on the Profiles screen without saying which profile.** It described whichever profile was selected elsewhere in the app. The Profiles screen no longer shows it (the table already gives every profile's status), and on Settings and Help the banner now starts with the profile's name.
+- The **Main issue** text in the Profiles table wraps instead of being cut off.
+- **The Quickstart's detector row was unreadable**: a long example line pushed its chips and the severity picker out of the cell. The name and the kind chips are on separate lines now, and the example names are in a hover tooltip.
+
 ### 0.3.1 (2026-12-01)
 
 **Added**

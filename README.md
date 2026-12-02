@@ -174,6 +174,12 @@ ALLOW settings:schemas:read;
 ALLOW openpipeline:configurations:read;
 ```
 
+**A tenant that never saved a route.** Settings shows a built-in "Default route" even when no routing settings
+object exists behind it, so reading the routing schema returns an empty list. The app treats that as "no routes
+yet" and creates the routing object the first time you enable a route (your policy needs `settings:objects:write`
+on the routing schema, as above). A missing read grant on the routing schema also returns an empty list, in which
+case enabling the route is refused with an error.
+
 People who only look (no publishing) can use the same policy with `settings:objects:write` removed from the
 first statement and `state:app-states:write` and `:delete` removed. Leave out the detector statement and
 the app still works, but its detector picker is empty and rules on a detector show an id instead of a name.

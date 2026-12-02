@@ -14,7 +14,7 @@ describe("toThresholdPatterns", () => {
       ),
     ).toEqual([
       {
-        pattern: "DATA 'The error rate increased to 'INT:sa_v",
+        pattern: "DATA? 'The error rate increased to 'INT:sa_v",
         label: "The error rate increased to ",
         approximated: false,
       },
@@ -25,7 +25,7 @@ describe("toThresholdPatterns", () => {
     );
     expect(long).toHaveLength(1);
     expect(long[0].pattern).toMatch(/INT:sa_v$/);
-    expect(long[0].pattern.startsWith("DATA '")).toBe(true);
+    expect(long[0].pattern.startsWith("DATA? '")).toBe(true);
     expect(long[0].label.length).toBeLessThanOrEqual(40);
   });
 
@@ -35,8 +35,8 @@ describe("toThresholdPatterns", () => {
       "'!**Alert description:**\nAn anomaly was detected on CPU usage %. Within the sliding window, violations were detected that were above the threshold of ' INT:f_1 '.\nTriggering Value: ' DOUBLE:f_2 '%'",
     );
     expect(got.map((g) => g.pattern)).toEqual([
-      expect.stringMatching(/^DATA '.*threshold of 'INT:sa_v$/),
-      "DATA 'Triggering Value: 'INT:sa_v",
+      expect.stringMatching(/^DATA\? '.*threshold of 'INT:sa_v$/),
+      "DATA? 'Triggering Value: 'INT:sa_v",
     ]);
     expect(got.every((g) => !g.pattern.includes("Alert description"))).toBe(
       true,
@@ -52,7 +52,7 @@ describe("toThresholdPatterns", () => {
       ),
     ).toEqual([
       {
-        pattern: "DATA 'increase of JavaScript errors to 'INT:sa_v",
+        pattern: "DATA? 'increase of JavaScript errors to 'INT:sa_v",
         label: "increase of JavaScript errors to ",
         approximated: true,
       },
@@ -65,8 +65,8 @@ describe("toThresholdPatterns", () => {
       "'!**Alert description:**\nAn anomaly was detected on CPU usage %. Within the sliding window, violations were detected that were above the threshold of ' DATA:f_22 ' Value: ' DATA:f_24",
     );
     expect(got.map((g) => g.pattern)).toEqual([
-      expect.stringMatching(/^DATA '.*threshold of 'INT:sa_v$/),
-      "DATA ' Value: 'INT:sa_v",
+      expect.stringMatching(/^DATA\? '.*threshold of 'INT:sa_v$/),
+      "DATA? ' Value: 'INT:sa_v",
     ]);
     expect(got.every((g) => g.approximated)).toBe(true);
   });

@@ -55,6 +55,8 @@ export function explainMiss(sample: string, pattern: string): string | null {
     const what = gap[0].includes("\n") ? "a line break" : "a space";
     return `In the description, "${label.trim()}" is followed by ${what} before the number. Put it inside the quotes: '${label}${gap[0].includes("\n") ? "\\n" : " "}'.`;
   }
+  if (at === 0 && /^\s*DATA\s*'/.test(pattern))
+    return `The description starts with "${label.trim()}", but a plain DATA in front needs at least one character before it. Use DATA? instead of DATA: ${pattern.replace(/^\s*DATA\s*/, "DATA? ")}`;
   const next = after.trimStart().slice(0, 20);
   return next === ""
     ? `Nothing follows "${label}" in the description.`

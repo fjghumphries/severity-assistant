@@ -8,6 +8,7 @@ import { needsSetup } from "../lib/config/firstRun";
 import { useFlowStatus } from "../lib/config/FlowStatus";
 import {
   useAllProfilesScope,
+  useProfiles,
   useSharedRegistry,
 } from "../lib/config/ProfileContext";
 import { Notice } from "./Notice";
@@ -24,9 +25,17 @@ export const DeployBanner = () => {
   const { deploy, route, enabledRules } = useFlowStatus();
   const { registry } = useSharedRegistry();
   const { allProfiles } = useAllProfilesScope();
+  const { profiles, profile } = useProfiles();
 
   // Until the labels are set up there is nothing to deploy; the Finish setup banner is the one notice.
-  if (pathname === "/pipeline" || allProfiles || needsSetup(registry))
+  // The Profiles screen lists every profile's own status, so a banner about one of them has no place
+  // there: it would not even say which.
+  if (
+    pathname === "/pipeline" ||
+    pathname.startsWith("/profiles") ||
+    allProfiles ||
+    needsSetup(registry)
+  )
     return null;
   const step = nextStep({
     kind: deploy?.kind ?? null,
@@ -42,7 +51,9 @@ export const DeployBanner = () => {
     <Flex paddingX={24} paddingTop={16}>
       <Notice
         tone={step.tone}
-        title={step.title}
+        title={
+          profiles.length > 1 ? `${profile.name}: ${step.title}` : step.title
+        }
         action={
           <Button
             variant="emphasized"

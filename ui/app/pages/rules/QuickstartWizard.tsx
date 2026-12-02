@@ -155,30 +155,32 @@ export const QuickstartWizard = ({
         id: "target",
         header: "Event or detector",
         accessor: "label",
-        minWidth: 460,
+        minWidth: 360,
         cell: ({ rowData }: { rowData: QuickstartRow }) => (
-          <Flex flexDirection="column" gap={2} style={{ minWidth: 0 }}>
-            <Flex alignItems="center" gap={8} style={{ minWidth: 0 }}>
-              <span style={{ flex: "1 1 auto", minWidth: 0 }}>
-                <TextEllipsis truncationMode="middle" title={rowData.label}>
-                  {rowData.label}
-                </TextEllipsis>
-              </span>
+          <Flex
+            flexDirection="column"
+            gap={4}
+            style={{ minWidth: 0, maxWidth: "100%" }}
+            title={
+              rowData.names > 1
+                ? `Covers ${rowData.names} different names, for example ${rowData.example}`
+                : rowData.label
+            }
+          >
+            <TextEllipsis truncationMode="middle">{rowData.label}</TextEllipsis>
+            <Flex alignItems="center" gap={6} flexWrap="wrap">
               <Chip color="neutral" size="condensed">
                 {KIND_LABEL[rowData.kind]}
               </Chip>
+              {rowData.names > 1 && (
+                <Text textStyle="small">{rowData.names} names</Text>
+              )}
               {rowData.existing && (
                 <Chip color="success" size="condensed">
                   Has a rule
                 </Chip>
               )}
             </Flex>
-            {rowData.names > 1 && (
-              <Text textStyle="small">
-                Covers {rowData.names} different names, for example{" "}
-                {rowData.example}
-              </Text>
-            )}
           </Flex>
         ),
       },

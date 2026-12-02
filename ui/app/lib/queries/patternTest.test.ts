@@ -47,7 +47,7 @@ describe("explainMiss", () => {
     expect(
       explainMiss(
         "Triggering Value: high",
-        "DATA 'Triggering Value: 'INT:sa_v",
+        "DATA? 'Triggering Value: 'INT:sa_v",
       ),
     ).toMatch(/continues with "high"/);
   });
@@ -94,5 +94,16 @@ describe("buildLatestSampleQuery", () => {
     );
     expect(buildLatestSampleQuery({ eventName: "  " })).toBeNull();
     expect(buildLatestSampleQuery({})).toBeNull();
+  });
+});
+
+describe("explainMiss leading DATA", () => {
+  it("tells the user to use DATA? when the description starts with the label", () => {
+    expect(
+      explainMiss(
+        "The error rate increased to 1.94 %.",
+        "DATA 'The error rate increased to 'INT:sa_v",
+      ),
+    ).toMatch(/DATA\?/);
   });
 });

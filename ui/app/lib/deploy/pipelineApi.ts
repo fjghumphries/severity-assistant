@@ -152,6 +152,9 @@ export async function deletePipeline(live: LivePipeline): Promise<void> {
 export const ROUTING_SCHEMA_ID = "builtin:openpipeline.davis.events.routing";
 
 export interface LiveRouting {
+  /** False on a tenant that never saved a route: the built-in default route is shown in Settings but
+   * there is no settings object behind it yet. The first write then creates it. */
+  exists?: boolean;
   objectId: string;
   updateToken: string;
   /** The full settings `value`, kept whole so unknown properties survive a write. */
@@ -164,6 +167,16 @@ export async function readRouting(): Promise<LiveRouting> {
     fields: "objectId,updateToken,value",
     pageSize: 10,
   });
+  if (result.items.length === 0) {
+    // Nothing to update yet. (A missing read grant looks the same, since Settings answers it with an
+    // empty list; the create below would then be refused and say so.)
+    return {
+      exists: false,
+      objectId: "",
+      updateToken: "",
+      value: { routingEntries: [] },
+    };
+  }
   if (result.items.length !== 1) {
     throw new Error(
       `Expected exactly one routing settings object, found ${result.items.length}.`,
@@ -190,6 +203,18 @@ export async function writeRouting(
   live: LiveRouting,
   entries: RoutingEntry[],
 ): Promise<void> {
+  if (live.exists === false) {
+    await settingsObjectsClient.postSettingsObjects({
+      body: [
+        {
+          schemaId: ROUTING_SCHEMA_ID,
+          scope: "environment",
+          value: { ...live.value, routingEntries: entries },
+        },
+      ],
+    });
+    return;
+  }
   await settingsObjectsClient.putSettingsObjectByObjectId({
     objectId: live.objectId,
     body: {
@@ -226,6 +251,12 @@ export async function restoreRouting(
   live: LiveRouting,
   value: LiveRouting["value"],
 ): Promise<void> {
+  if (live.exists === false) {
+    await settingsObjectsClient.postSettingsObjects({
+      body: [{ schemaId: ROUTING_SCHEMA_ID, scope: "environment", value }],
+    });
+    return;
+  }
   await settingsObjectsClient.putSettingsObjectByObjectId({
     objectId: live.objectId,
     body: { value, updateToken: live.updateToken },
