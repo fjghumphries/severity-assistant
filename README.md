@@ -88,6 +88,7 @@ how serious it is by business unit, application, environment and the measured va
 |---|---|
 | **100 profiles per tenant** | Each profile is its own pipeline and route. Prefer one profile with exceptions over many near-identical ones. |
 | **About 990 exceptions per profile** | One processor each, against the platform's limit of 1,000. The app refuses to publish something that would not fit. |
+| **About 1,000 rules by event name, about 650 by detector** | Rules with a fixed severity share two lookup tables, capped at 100 KB per pipeline combined. Each rule takes its event name or detector id plus about 3 bytes, so shorter names fit more. The app warns from 80 KB and refuses to publish above 100 KB. |
 | **4 conditions per rule** | A rule or exception can test up to four labels. |
 | **Event names: exact, starts with, contains** | Patterns ignore case and need at least 3 characters. An exact name beats a pattern; between patterns the longer one wins. |
 | **Recent events only** | Quickstart, the rule editor and fill rates look at the last 2 hours; Validate at 24 hours by default. |
