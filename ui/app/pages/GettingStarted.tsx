@@ -46,8 +46,8 @@ interface LimitRow {
 const LIMITS: LimitRow[] = [
   {
     what: "Rules per profile",
-    limit: "Thousands",
-    note: "Every rule shares one lookup table, so they cost no extra processors. The table is capped at 100 KB per pipeline, which is thousands of entries. The Pipeline screen warns from 80 KB.",
+    limit: "About 1,000 by event name, about 600 by detector",
+    note: 'Rules that set a fixed severity share two lookup tables (one by event name, one by detector), so they cost no extra processors. The tables are capped at 100 KB per pipeline combined, and each rule takes its event name or detector id plus about 3 bytes, so longer names fit fewer rules. The Pipeline screen warns from 80 KB. See "How many rules fit in a profile?" below.',
   },
   {
     what: "Exceptions per profile",
@@ -269,6 +269,11 @@ const FAQ: Faq[] = [
     topic: "Limits and platform",
     q: "What permissions do people need?",
     a: "To use the app: permission to run apps (app-engine:apps:run), read and write the app's own state (state:app-states:read, :write, :delete), read events (storage:events:read and storage:buckets:read) and run the pattern analyzer (davis:analyzers:execute). To publish and route: settings:objects:read and settings:objects:write on the two OpenPipeline schemas for Dynatrace events (pipelines and routing), which edits routing for the whole tenant, so limit who has it. To see your anomaly detectors in the rule editor: settings:objects:read on builtin:davis.anomaly-detectors. Without that last one everything else works, but the detector picker is empty. The app itself does not need the OpenPipeline configuration API, the schema API or any lookup-table permission. To review the generated pipeline and route in Settings, add read-only settings:schemas:read and openpipeline:configurations:read; reviewing needs no write access, and the pipeline should be edited here, not there. The full policy is in the README.",
+  },
+  {
+    topic: "Limits and platform",
+    q: "How many rules fit in a profile?",
+    a: "It depends on how long the names are, because the limit is on size, not on a count. Rules that set a fixed severity are stored in two lookup tables inside the profile's pipeline, one keyed by event name and one by anomaly detector, and OpenPipeline allows 100 KB for all inline lookups in one pipeline combined. Adding more lookup processors does not add room. Each rule is one key (the event name, or the detector's id) plus about 3 bytes for its quotes and a comma; rules with the same severity share one entry, so the severity itself costs almost nothing. Event names often average 60 to 90 characters, so the tables hold about 1,000 to 1,500 rules (850 to 1,200 before the Pipeline screen starts warning at 80 KB). A detector id is about 150 characters, so they hold about 650 rules (about 500 before the warning). These are estimates: add up the length of your own names to get your number. A few very long names use up room quickly, and a family of long names that share the same start is better covered by one Starts with rule, which costs one processor instead of one entry per name. Exceptions, thresholds and name patterns are not in the table: each is one processor, out of 1,000 per pipeline. So a profile can hold about 990 exceptions plus its rules, and the two limits are separate. You are warned before either is reached, and publishing is refused if a profile would exceed one.",
   },
   {
     topic: "Limits and platform",
