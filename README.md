@@ -202,7 +202,17 @@ screens and label fill rates look at the last two hours; the Validate screen loo
 
 The app id is `my.severity.assistant`.
 
-### Option A: from source
+### Option A: the release zip (recommended)
+
+1. Download `severity-assistant-<version>.zip` from the
+   [Releases page](https://github.com/fjghumphries/severity-assistant/releases) (take the newest). Optionally check it
+   against the `.sha256` file next to it. It is built from a tagged commit with the debug tooling removed.
+2. In your Dynatrace tenant, open **Hub**, go to **Manage** and choose **Upload custom app**, then select the zip.
+3. Open the app from the Apps menu. Setup starts the first time.
+
+Installing needs the `app-engine:apps:install` permission. A custom app's id must start with `my.`; this one does.
+
+### Option B: from source
 
 Needs Node.js 24 and the Dynatrace App Toolkit (installed by `npm install`).
 
@@ -222,21 +232,7 @@ npm run deploy -- --environment-url https://<environment-id>.apps.dynatrace.com/
 
 > `npm run deploy` installs the **development build**, which includes a Debug panel on the Settings
 > screen used for the repository's own test cycle. It is harmless for evaluation but writes test data,
-> so do not click its buttons on a tenant you care about. The release zip below does not contain it.
-
-### Option B: the release zip
-
-Download `severity-assistant-<version>.zip` from the
-[Releases page](https://github.com/fjghumphries/severity-assistant/releases) (take the newest) and check it against
-the `.sha256` file next to it. It is built from a tagged commit with the debug tooling removed.
-
-An app bundle is installed through the App Engine **Registry API** (`POST …/registry/v1/apps`, bearer
-token with the `app-engine:apps:install` scope). See the
-[API reference](https://docs.dynatrace.com/docs/dynatrace-api/platform-api/platform-app-engine-registry-v1/apps-post)
-for the exact request. A custom app's id must start with `my.`; this one does.
-
-> **Status:** installing this zip through the Registry API has not yet been verified end to end by the
-> maintainers. If it does not work for you, use Option A and please open an issue.
+> so do not click its buttons on a tenant you care about. The release zip (Option A) does not contain it.
 
 ## Contributing
 
