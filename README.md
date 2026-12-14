@@ -30,7 +30,7 @@ generates the pipeline from them:
   are shown as a diff before anything is written, and processors the app does not own are left alone.
 - **Safe to undo.** The route stays off until you enable it, a narrow matcher limits it to the events you
   choose, and uninstalling removes only what the app created. Other teams' routes are never edited.
-- **Standard severities.** 1 Critical, 2 Major, 3 Minor, 4 Warning, 5 Informational. Problems show only 1 to 3,
+- **Standard severities.** 1 Critical, 2 Major, 3 Minor, 4 Warning, 5 Information. Problems show only 1 to 3,
   and a problem's severity never decreases.
 - **Verifiable.** Every event the app touches records what decided its severity (`sa.source`) and what it
   arrived with (`sa.original_severity`), and **Explain an event** on Validate shows what each recent event
@@ -57,12 +57,12 @@ and the last one that matches wins, so the Stage exception goes last:
 |---|---|---|
 | Rule | every Payments application | failure rate >= 5% Critical, >= 2% Major |
 | Exception 1 | Application = Card Vault | failure rate >= 1% Critical, >= 0.5% Major (stricter) |
-| Exception 2 | Stage = dev | Informational |
+| Exception 2 | Stage = dev | Information |
 
 So 3% on the Payment Gateway in production is Major, 3% on Card Vault is Critical, and any failure rate in
-a dev environment is Informational. A Dynatrace problem takes the severity of its most severe event, and a
+a dev environment is Information. A Dynatrace problem takes the severity of its most severe event, and a
 workflow can read it to set the ServiceNow priority (Critical pages on-call, Major opens a P2, Minor a P3,
-Warning and Informational open nothing). The workflow is not part of this app; the app makes the severity
+Warning and Information open nothing). The workflow is not part of this app; the app makes the severity
 worth acting on.
 
 This separates **detection** from **severity policy**: detect the failure-rate condition once, then decide
