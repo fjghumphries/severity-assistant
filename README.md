@@ -30,8 +30,8 @@ generates the pipeline from them:
   are shown as a diff before anything is written, and processors the app does not own are left alone.
 - **Safe to undo.** The route stays off until you enable it, a narrow matcher limits it to the events you
   choose, and uninstalling removes only what the app created. Other teams' routes are never edited.
-- **Standard severities.** 1 Critical, 2 Major, 3 Minor, 4 Warning, 5 Information. Problems show only 1 to 3,
-  and a problem's severity never decreases.
+- **Standard severities.** 1 Critical, 2 Major, 3 Minor, 4 Warning, 5 Information. A problem shows the most severe
+  level of its events, and a problem's severity never decreases.
 - **Verifiable.** Every event the app touches records what decided its severity (`sa.source`) and what it
   arrived with (`sa.original_severity`), and **Explain an event** on Validate shows what each recent event
   would get and why.
