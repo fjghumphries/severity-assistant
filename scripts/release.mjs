@@ -133,6 +133,9 @@ run("npm", ["run", "build"], work);
 step("Confirm the debug marker is not in the bundle");
 run("node", ["scripts/check-no-debug.mjs"], work);
 
+step("Confirm no tenant hostname ships in the bundle");
+run("node", ["scripts/redact-vendor-tenant-hosts.mjs"], work);
+
 if (pack) {
   step("Package the installable app bundle (needs a browser login)");
   // The login URL is printed by dt-app; open it, sign in, and the command continues.
@@ -169,6 +172,21 @@ if (pack) {
   if (contents.status !== 0) fail("could not read the zip with unzip");
   if (contents.stdout.includes("SA_DEBUG_FIXTURES"))
     fail("the zip still contains debug code (SA_DEBUG_FIXTURES)");
+
+  // Belt and braces on top of the dist/ check above: no unreviewed tenant hostname ships, ever.
+  // Keep this allowlist in sync with scripts/redact-vendor-tenant-hosts.mjs.
+  const ALLOWED_ZIP_HOSTS = new Set([
+    "your-environment-id.apps.dynatrace.com",
+    "wkf10640.apps.dynatrace.com", // Dynatrace's own public Playground tenant; see that script.
+  ]);
+  const zipText = contents.stdout.toString("latin1");
+  const zipHosts = new Set(
+    [...zipText.matchAll(/[a-z0-9-]+\.(?:sprint\.)?apps\.dynatrace(?:labs)?\.com/gi)]
+      .map((m) => m[0].toLowerCase())
+      .filter((h) => !ALLOWED_ZIP_HOSTS.has(h)),
+  );
+  if (zipHosts.size > 0)
+    fail(`the zip contains unreviewed tenant hostname(s): ${[...zipHosts].join(", ")}`);
 
   const version = JSON.parse(
     readFileSync(join(work, "app.config.json"), "utf8"),
