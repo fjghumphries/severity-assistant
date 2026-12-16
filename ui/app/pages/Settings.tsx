@@ -20,6 +20,7 @@ import { DangerZone } from "./settings/DangerZone";
 import { RulesTransfer } from "./settings/RulesTransfer";
 import { validateRegistry } from "../lib/config/validateRegistry";
 import { useRegistry, useSaveRegistry } from "../lib/config/useRegistry";
+import { newCustomRole } from "../lib/config/customRole";
 import { labelImpact, type ProfileRules } from "../lib/config/labelImpact";
 import { readAllRules } from "../lib/config/readAllRules";
 import { firstRunRegistry } from "../lib/config/firstRun";
@@ -144,14 +145,7 @@ export const Settings = () => {
   const addCustomRole = () => {
     setDraft((d) => {
       if (!d) return d;
-      const newRole: RoleDefinition = {
-        role: `custom_${d.roles.length + 1}`,
-        label: "New role",
-        field: "",
-        cardinality: "single",
-        enabled: true,
-      };
-      return { ...d, roles: [...d.roles, newRole] };
+      return { ...d, roles: [...d.roles, newCustomRole(d.roles)] };
     });
   };
 
@@ -293,7 +287,14 @@ export const Settings = () => {
                           <TextInput
                             value={role.field}
                             onChange={(value) =>
-                              updateRole(i, { field: value })
+                              updateRole(i, {
+                                field: value,
+                                // Typing a field into a new, empty label switches it on.
+                                ...(role.field.trim() === "" &&
+                                value.trim() !== ""
+                                  ? { enabled: true }
+                                  : {}),
+                              })
                             }
                             placeholder="primary_tags.bu"
                           />
@@ -336,7 +337,7 @@ export const Settings = () => {
                 ))}
 
                 <Button variant="emphasized" onClick={addCustomRole}>
-                  + Add custom role
+                  + Add label
                 </Button>
               </Flex>
             </>

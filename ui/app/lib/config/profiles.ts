@@ -11,6 +11,9 @@ import type { Profile, RoleRegistry } from "../types/registry";
 export const DEFAULT_PROFILE_ID = "default";
 export const DEFAULT_PROFILE_NAME = "Default";
 
+/** A Dynatrace tenant is limited to 100 profiles (each one is its own pipeline and route). */
+export const MAX_PROFILES = 100;
+
 /** Prefix of every route description the app writes: how its routes are recognised as managed. */
 export const MANAGED_PREFIX = "Severity Assistant";
 

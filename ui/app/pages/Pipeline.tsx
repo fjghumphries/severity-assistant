@@ -34,6 +34,7 @@ import { useFlowStatus } from "../lib/config/FlowStatus";
 import type { StepState } from "../components/steps";
 import { DeployPanel } from "./pipeline/DeployPanel";
 import { KpiTiles } from "./pipeline/KpiTiles";
+import { BudgetMeter } from "./pipeline/BudgetMeter";
 import { PlanDetailsContent } from "./pipeline/PlanDetails";
 import { RestoreSection } from "./pipeline/RestoreSection";
 import { UninstallSection } from "./pipeline/UninstallSection";
@@ -42,8 +43,14 @@ import type { RouteStateName } from "../lib/deploy/routing";
 import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import { summarizePlan } from "../lib/deploy/describe";
 import { useDetectorNameLookup } from "./rules/shared";
-import { staleDetectorRules } from "../lib/rules/staleDetectors";
+import {
+  disabledDetectorRules,
+  staleDetectorRules,
+} from "../lib/rules/staleDetectors";
+import { DisabledDetectorNotice } from "./rules/DisabledDetectorNotice";
 import { Notice } from "../components/Notice";
+import { useSettingsAccess } from "../lib/config/SettingsAccess";
+import { accessProblem } from "../lib/deploy/access";
 import { StepRow } from "../components/StepRow";
 
 type LiveState =
@@ -76,6 +83,10 @@ export const Pipeline = () => {
   const { profiles, profile } = useProfiles();
   const isCatchAllProfile = profile.catchAll;
   const { refresh: refreshFlowStatus } = useFlowStatus();
+  const { loaded: accessLoaded, access } = useSettingsAccess();
+  const problem = accessLoaded ? accessProblem(access) : null;
+  const cannotRead = problem?.kind === "read";
+  const cannotWrite = problem?.kind === "write";
   const [liveState, setLiveState] = useState<LiveState>({ status: "loading" });
   const [confirming, setConfirming] = useState(false);
   const [deploying, setDeploying] = useState(false);
@@ -92,7 +103,9 @@ export const Pipeline = () => {
   const customId = registry?.pipelineCustomId;
 
   const loadLive = useCallback(async () => {
-    if (!customId) return;
+    // Wait until we know what the user may do, and never read what we may not read: an empty list
+    // would be shown as "not deployed".
+    if (!customId || !accessLoaded || cannotRead) return;
     setLiveState((prev) =>
       prev.status === "ready" ? prev : { status: "loading" },
     );
@@ -104,7 +117,7 @@ export const Pipeline = () => {
         message: e instanceof Error ? e.message : String(e),
       });
     }
-  }, [customId]);
+  }, [customId, accessLoaded, cannotRead]);
 
   useEffect(() => {
     void loadLive();
@@ -128,6 +141,11 @@ export const Pipeline = () => {
   const detectorsReadable = !detectorsLoading && detectorsError === undefined;
   const detectorName = useDetectorNameLookup(detectors, detectorsReadable);
   const staleRules = staleDetectorRules(rules, detectors, detectorsReadable);
+  const disabledRules = disabledDetectorRules(
+    rules,
+    detectors,
+    detectorsReadable,
+  );
   const summary = useMemo(
     () =>
       plan && registry && liveState.status === "ready"
@@ -205,6 +223,17 @@ export const Pipeline = () => {
     );
   }
 
+  if (cannotRead && problem) {
+    return (
+      <Flex flexDirection="column" padding={24} gap={16}>
+        <Heading level={2}>Pipeline</Heading>
+        <Notice tone="warning" title="You cannot see what is deployed">
+          {problem.text}
+        </Notice>
+      </Flex>
+    );
+  }
+
   if (liveState.status === "error") {
     return (
       <Flex flexDirection="column" padding={24} gap={16}>
@@ -263,6 +292,17 @@ export const Pipeline = () => {
         }
       />
 
+      {problem && !cannotRead && (
+        <Notice
+          tone="warning"
+          title={
+            cannotWrite ? "You can look, but not change" : "Routing not visible"
+          }
+        >
+          {problem.text}
+        </Notice>
+      )}
+
       {!compiled.ok && (
         <Flex flexDirection="column" gap={4}>
           <Flex alignItems="center" gap={8}>
@@ -294,149 +334,179 @@ export const Pipeline = () => {
           detector to use now, or delete.
         </Notice>
       )}
+      <DisabledDetectorNotice
+        rules={disabledRules}
+        detectorName={detectorName}
+      />
+      {routeIsOn && activeRules === 0 && upToDate && (
+        <Notice tone="warning" title="The route is live but there are no rules">
+          This profile takes the events its route matches and has no rule to
+          apply to them, so it only writes the fallback severity (if one is
+          set). Add rules on Rules and publish, or switch the route off.
+        </Notice>
+      )}
       {compiled.ok &&
         compiled.warnings.map((w, i) => (
           <Paragraph key={i}>Warning: {w.message}</Paragraph>
         ))}
+      {compiled.ok && <BudgetMeter stats={compiled.stats} />}
 
       {/* The three things to do, in the order you do them. The step that needs you is open. */}
-      <Flex flexDirection="column" gap={16}>
-        <StepRow
-          n={1}
-          title="Publish the pipeline"
-          status={deployStatus}
-          alwaysOpen
-        >
-          {compiled.ok && plan && summary ? (
-            <Flex flexDirection="column" gap={16}>
-              <KpiTiles summary={summary} />
-              <DeployPanel
-                plan={plan}
-                summary={summary}
-                registry={registry}
-                activeRules={activeRules}
-                processorCount={compiled.stats.processorCount}
-                backupFirst={backupFirst}
-                onBackupFirst={setBackupFirst}
-                confirming={confirming}
-                deploying={deploying}
-                needsConfirm={routeIsOn}
-                onStart={() =>
-                  routeIsOn ? setConfirming(true) : void deploy()
-                }
-                onConfirm={() => void deploy()}
-                onCancel={() => setConfirming(false)}
-                onRefresh={() => void loadLive()}
-                message={shownMessage}
-                onDownloadBackup={
-                  deployMessage?.ok && liveState.live
-                    ? () => {
-                        if (liveState.live)
-                          downloadBackup(
-                            makeBackup(
-                              "pipeline",
-                              PIPELINES_SCHEMA_ID,
-                              liveState.live,
-                            ),
-                          );
-                      }
-                    : undefined
-                }
+      <fieldset
+        disabled={cannotWrite}
+        style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+      >
+        <Flex flexDirection="column" gap={16}>
+          <StepRow
+            n={1}
+            title="Publish the pipeline"
+            status={deployStatus}
+            alwaysOpen
+          >
+            {compiled.ok && plan && summary ? (
+              <Flex flexDirection="column" gap={16}>
+                <KpiTiles summary={summary} />
+                <DeployPanel
+                  plan={plan}
+                  summary={summary}
+                  registry={registry}
+                  activeRules={activeRules}
+                  processorCount={compiled.stats.processorCount}
+                  backupFirst={backupFirst}
+                  onBackupFirst={setBackupFirst}
+                  confirming={confirming}
+                  deploying={deploying}
+                  needsConfirm={routeIsOn}
+                  onStart={() =>
+                    routeIsOn ? setConfirming(true) : void deploy()
+                  }
+                  onConfirm={() => void deploy()}
+                  onCancel={() => setConfirming(false)}
+                  onRefresh={() => void loadLive()}
+                  message={shownMessage}
+                  onDownloadBackup={
+                    deployMessage?.ok && liveState.live
+                      ? () => {
+                          if (liveState.live)
+                            downloadBackup(
+                              makeBackup(
+                                "pipeline",
+                                PIPELINES_SCHEMA_ID,
+                                liveState.live,
+                              ),
+                            );
+                        }
+                      : undefined
+                  }
+                />
+              </Flex>
+            ) : (
+              <Paragraph>
+                Fix the rules first: they do not compile yet.
+              </Paragraph>
+            )}
+          </StepRow>
+
+          <StepRow
+            n={2}
+            title="Send events to it (route)"
+            status={routeStatus}
+            blockedReason={
+              liveState.live ? undefined : "Publish the pipeline first"
+            }
+            alwaysOpen
+          >
+            {liveState.live && problem?.kind === "routing-read" && (
+              <Paragraph>
+                The route cannot be shown: your user may not read the routing
+                settings.
+              </Paragraph>
+            )}
+            {liveState.live && problem?.kind !== "routing-read" && (
+              <RouteSection
+                routeDescription={registry.routeDescription}
+                pipelineObjectId={liveState.live.objectId}
+                matcher={registry.routeMatcher}
+                pipelineUpToDate={upToDate}
+                catchAll={isCatchAllProfile}
+                onState={setRouteState}
               />
+            )}
+          </StepRow>
+
+          <StepRow
+            n={3}
+            title="Check the result"
+            blockedReason={routeIsOn ? undefined : "Needs a live route"}
+            alwaysOpen
+          >
+            <Flex flexDirection="column" gap={8} alignItems="flex-start">
+              <Paragraph>
+                See which severities events actually received, and how they
+                changed.
+              </Paragraph>
+              <Button variant="default" onClick={() => navigate("/results")}>
+                Open Validate
+              </Button>
             </Flex>
-          ) : (
-            <Paragraph>Fix the rules first: they do not compile yet.</Paragraph>
-          )}
-        </StepRow>
-
-        <StepRow
-          n={2}
-          title="Send events to it (route)"
-          status={routeStatus}
-          blockedReason={
-            liveState.live ? undefined : "Publish the pipeline first"
-          }
-          alwaysOpen
-        >
-          {liveState.live && (
-            <RouteSection
-              routeDescription={registry.routeDescription}
-              pipelineObjectId={liveState.live.objectId}
-              matcher={registry.routeMatcher}
-              pipelineUpToDate={upToDate}
-              catchAll={isCatchAllProfile}
-              onState={setRouteState}
-            />
-          )}
-        </StepRow>
-
-        <StepRow
-          n={3}
-          title="Check the result"
-          blockedReason={routeIsOn ? undefined : "Needs a live route"}
-          alwaysOpen
-        >
-          <Flex flexDirection="column" gap={8} alignItems="flex-start">
-            <Paragraph>
-              See which severities events actually received, and how they
-              changed.
-            </Paragraph>
-            <Button variant="default" onClick={() => navigate("/results")}>
-              Open Validate
-            </Button>
-          </Flex>
-        </StepRow>
-      </Flex>
+          </StepRow>
+        </Flex>
+      </fieldset>
 
       {/* Used rarely, so out of the way: the steps above are the act, this is the safety net. */}
       <Divider />
-      <Accordion>
-        <Accordion.Section id="backup">
-          <Accordion.SectionLabel>Backup / Restore</Accordion.SectionLabel>
-          <Accordion.SectionContent>
-            <Flex flexDirection="column" gap={16}>
-              <Text>
-                Backups are files saved on your computer. The pipeline and the
-                routing list are backed up and restored separately. To reset the
-                whole app, go to Settings &gt; Remove and reset.
-              </Text>
-              <Flex gap={16} flexWrap="wrap">
-                <RestoreSection
-                  kind="pipeline"
-                  customId={registry.pipelineCustomId}
-                  live={liveState.live}
-                  onRestored={() => void loadLive()}
-                />
-                <RestoreSection
-                  kind="routing"
-                  customId={registry.pipelineCustomId}
-                  live={liveState.live}
-                  onRestored={() => void loadLive()}
-                />
-              </Flex>
-              {plan && <PlanDetailsContent plan={plan} />}
-            </Flex>
-          </Accordion.SectionContent>
-        </Accordion.Section>
-        {liveState.status === "ready" && (
-          <Accordion.Section id="uninstall">
-            <Accordion.SectionLabel>Uninstall</Accordion.SectionLabel>
+      <fieldset
+        disabled={cannotWrite}
+        style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+      >
+        <Accordion>
+          <Accordion.Section id="backup">
+            <Accordion.SectionLabel>Backup / Restore</Accordion.SectionLabel>
             <Accordion.SectionContent>
-              <UninstallSection
-                compact
-                profileName={profile.name}
-                customId={registry.pipelineCustomId}
-                deployed={liveState.live !== null}
-                routeIsLive={routeIsOn}
-                onDone={() => {
-                  void loadLive();
-                  refreshFlowStatus();
-                }}
-              />
+              <Flex flexDirection="column" gap={16}>
+                <Text>
+                  Backups are files saved on your computer. The pipeline and the
+                  routing list are backed up and restored separately. To reset
+                  the whole app, go to Settings &gt; Remove and reset.
+                </Text>
+                <Flex gap={16} flexWrap="wrap">
+                  <RestoreSection
+                    kind="pipeline"
+                    customId={registry.pipelineCustomId}
+                    live={liveState.live}
+                    onRestored={() => void loadLive()}
+                  />
+                  <RestoreSection
+                    kind="routing"
+                    customId={registry.pipelineCustomId}
+                    live={liveState.live}
+                    onRestored={() => void loadLive()}
+                  />
+                </Flex>
+                {plan && <PlanDetailsContent plan={plan} />}
+              </Flex>
             </Accordion.SectionContent>
           </Accordion.Section>
-        )}
-      </Accordion>
+          {liveState.status === "ready" && (
+            <Accordion.Section id="uninstall">
+              <Accordion.SectionLabel>Uninstall</Accordion.SectionLabel>
+              <Accordion.SectionContent>
+                <UninstallSection
+                  compact
+                  profileName={profile.name}
+                  customId={registry.pipelineCustomId}
+                  deployed={liveState.live !== null}
+                  routeIsLive={routeIsOn}
+                  onDone={() => {
+                    void loadLive();
+                    refreshFlowStatus();
+                  }}
+                />
+              </Accordion.SectionContent>
+            </Accordion.Section>
+          )}
+        </Accordion>
+      </fieldset>
 
       {shownMessage && !(compiled.ok && plan) && (
         <Flex alignItems="center" gap={8}>

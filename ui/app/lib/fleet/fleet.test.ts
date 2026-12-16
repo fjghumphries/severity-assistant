@@ -2,6 +2,7 @@ import { emptyRegistry } from "../types/registry";
 import { emptyRule, type Rule } from "../types/rule";
 import {
   BY_VALUE,
+  filterByProfileName,
   filterProfiles,
   filterRuleRows,
   flattenRules,
@@ -255,8 +256,36 @@ describe("quick tabs and issues", () => {
     expect(
       profileIssue(f({ status: "not-deployed", ruleCount: 3 }))?.text,
     ).toMatch(/Not deployed/);
-    expect(profileIssue(f({ ruleCount: 0 }))?.text).toBe("No rules yet");
+    expect(profileIssue(f({ ruleCount: 0, status: "deployed" }))?.text).toBe(
+      "No rules yet",
+    );
     expect(profileIssue(f({ matcher: "true" }))?.text).toMatch(/every event/);
+  });
+});
+
+describe("a live route with no rules", () => {
+  const f = (patch: Partial<ProfileFacts>): ProfileFacts => ({
+    name: "P",
+    matcher: 'matchesValue(a, "b")',
+    status: "live",
+    ruleCount: 0,
+    ...patch,
+  });
+
+  it("is a warning and needs attention", () => {
+    const issue = profileIssue(f({}));
+    expect(issue?.tone).toBe("warning");
+    expect(issue?.text).toMatch(/live but there are no rules/);
+    expect(needsAttention(f({}))).toBe(true);
+  });
+
+  it("is not raised while the rules are unread, or when there are rules, or the route is off", () => {
+    expect(profileIssue(f({ ruleCount: null }))).toBeNull();
+    expect(profileIssue(f({ ruleCount: 2 }))).toBeNull();
+    expect(profileIssue(f({ status: "not-routed" }))?.text).toBe(
+      "No rules yet",
+    );
+    expect(needsAttention(f({ ruleCount: null }))).toBe(false);
   });
 });
 
@@ -296,5 +325,19 @@ describe("empty profiles, the catch-all and attention", () => {
     });
     expect(needsAttention(x)).toBe(true);
     expect(profileIssue(x)?.text).toMatch(/not last/);
+  });
+});
+
+describe("filterByProfileName", () => {
+  const rows = [{ name: "Payments" }, { name: "Retail Banking" }];
+  it("returns every row for an empty or blank query", () => {
+    expect(filterByProfileName(rows, "")).toHaveLength(2);
+    expect(filterByProfileName(rows, "   ")).toHaveLength(2);
+  });
+  it("matches part of a name, ignoring case and surrounding spaces", () => {
+    expect(filterByProfileName(rows, " bank ")).toEqual([
+      { name: "Retail Banking" },
+    ]);
+    expect(filterByProfileName(rows, "zzz")).toEqual([]);
   });
 });

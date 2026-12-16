@@ -5,6 +5,7 @@ import { describeRouteStateFor } from "../deploy/routing";
 import type { ProfileStatusKey } from "../fleet/fleet";
 import { useSharedRegistry } from "./ProfileContext";
 import { effectiveRegistry, listProfiles } from "./profiles";
+import { useCannotReadPipelines } from "./SettingsAccess";
 import { useRefetchOnStatePrefix } from "./stateEvents";
 import { usePendingProfiles } from "./usePendingProfiles";
 
@@ -16,6 +17,7 @@ import { usePendingProfiles } from "./usePendingProfiles";
 export function useProfileStatuses(): Map<string, ProfileStatusKey> {
   const { registry } = useSharedRegistry();
   const pending = usePendingProfiles();
+  const cannotRead = useCannotReadPipelines();
   const [live, setLive] = useState<{
     pipelines: Map<string, string>;
     routing: Parameters<typeof describeRouteStateFor>[0];
@@ -56,6 +58,11 @@ export function useProfileStatuses(): Map<string, ProfileStatusKey> {
         customId: eff.pipelineCustomId,
         matcher: eff.routeMatcher,
       };
+      // An empty settings list is what a missing read grant looks like: say so, do not call it "not deployed".
+      if (cannotRead) {
+        out.set(p.id, "no-access");
+        continue;
+      }
       if (!live) {
         out.set(p.id, "loading");
         continue;
@@ -87,5 +94,5 @@ export function useProfileStatuses(): Map<string, ProfileStatusKey> {
       );
     }
     return out;
-  }, [registry, live, pending]);
+  }, [registry, live, pending, cannotRead]);
 }

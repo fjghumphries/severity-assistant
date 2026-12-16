@@ -56,7 +56,7 @@ export function deriveRoleValues(
   const byValue = new Map<string, number>();
   for (const row of rows) {
     const value = row[role];
-    if (value === null) continue;
+    if (value === null || value === undefined) continue;
     byValue.set(value, (byValue.get(value) ?? 0) + row.c);
   }
   return Array.from(byValue.entries())
@@ -137,11 +137,8 @@ export function deriveUncoveredEvents(
 /**
  * Fill rate (0-1) for one of the discovery query's fixed role columns (bu/app/tier/stage).
  *
- * KNOWN LIMITATION: the discovery query only probes these four fields (the original test tenant
- * mapping). Live fill-rate stats are only available for roles mapped to exactly these fields;
- * a custom role mapped to a different field shows no live stats yet. Full free-form field
- * discovery (any primary_tags.* key) is not built -- see docs/03-config-store-and-rule-model.md
- * Part 4 for the intended generic discovery approach.
+ * Works for any column of the discovery rows, including the `r_<role>` ones for labels beyond the
+ * four built-in ones (see `discoveryColumns.ts`).
  */
 export function deriveFillRate(
   rows: DiscoveryRow[],
@@ -151,17 +148,9 @@ export function deriveFillRate(
   let filled = 0;
   for (const row of rows) {
     total += row.c;
-    if (row[column] !== null) filled += row.c;
+    if (row[column] !== null && row[column] !== undefined) filled += row.c;
   }
   return total === 0 ? 0 : filled / total;
 }
-
-/** Maps a tenant field path to the discovery column that has live stats for it, if any. */
-export const KNOWN_FIELD_TO_COLUMN: Record<string, RoleColumn> = {
-  "primary_tags.bu": "bu",
-  "primary_tags.landscape": "app",
-  "primary_tags.tier": "tier",
-  "primary_tags.stage": "stage",
-};
 
 export { ROLE_COLUMNS };

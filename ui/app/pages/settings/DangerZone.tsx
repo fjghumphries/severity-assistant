@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Flex, Surface } from "@dynatrace/strato-components/layouts";
+import { Flex } from "@dynatrace/strato-components/layouts";
 import {
   Heading,
   Paragraph,
@@ -11,14 +11,18 @@ import { Button } from "@dynatrace/strato-components/buttons";
 import { Checkbox, TextInput } from "@dynatrace/strato-components/forms";
 import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
 import { Modal } from "@dynatrace/strato-components/overlays";
+import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 
 import { resetAppState } from "../../lib/config/appReset";
 import { Prose } from "../../components/Prose";
+import { AppTable } from "../../components/AppTable";
 import { useFlowStatus } from "../../lib/config/FlowStatus";
 import { clearProfileRules } from "../../lib/config/profileCleanup";
-import { useRuleCount } from "../../lib/config/useRuleCount";
-import { listProfiles } from "../../lib/config/profiles";
+import { notifyStateChanged } from "../../lib/config/stateEvents";
+import { useAllRules } from "../../lib/config/useAllRules";
+import { listProfiles, rulesKeyFor } from "../../lib/config/profiles";
+import { filterByProfileName } from "../../lib/fleet/fleet";
 import {
   describeWriteError,
   readPipelineIndex,
@@ -31,107 +35,81 @@ import type { RoleRegistry } from "../../lib/types/registry";
 const CONFIRM_WORD = "RESET";
 
 /**
- * Empties one profile's rules but keeps the profile: its matcher, fallback severity and pipeline
- * stay, so a large rule set can be started over without recreating anything around it. Deployed
- * processors are unaffected until the next deploy, which is what makes this safe to offer.
+ * Confirms and runs "delete all rules" for one profile. Empties the rules but keeps the profile: its
+ * matcher, fallback severity and pipeline stay, so a large rule set can be started over without
+ * recreating anything around it. Deployed processors are unaffected until the next deploy, which is
+ * what makes this safe to offer.
  */
-const ClearRules = ({
-  profileId,
-  profileName,
+const ClearRulesDialog = ({
+  target,
+  total,
+  onClose,
+  onDone,
 }: {
-  profileId: string;
-  profileName: string;
+  target: { id: string; name: string } | null;
+  total: number;
+  onClose: () => void;
+  onDone: (note: { ok: boolean; text: string }) => void;
 }) => {
-  const count = useRuleCount(profileId);
-  const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const empty = count !== null && count.total === 0;
 
   const clear = () => {
+    if (!target) return;
     setWorking(true);
-    setNote(null);
-    clearProfileRules(profileId)
+    clearProfileRules(target.id)
       .then(() => {
-        setNote({
+        notifyStateChanged(rulesKeyFor(target.id));
+        onDone({
           ok: true,
-          text: "Rules deleted. The deployed pipeline still has the old ones until you deploy again.",
+          text: `Rules deleted in "${target.name}". The deployed pipeline still has the old ones until you deploy again.`,
         });
-        setOpen(false);
       })
-      .catch((e: Error) => setNote({ ok: false, text: e.message }))
-      .finally(() => setWorking(false));
+      .catch((e: Error) =>
+        onDone({
+          ok: false,
+          text: `Could not delete the rules in "${target.name}": ${e.message}`,
+        }),
+      )
+      .finally(() => {
+        setWorking(false);
+        onClose();
+      });
   };
 
   return (
-    <Flex flexDirection="column" gap={4}>
-      <Flex alignItems="center" gap={8} flexWrap="wrap">
-        <Button
-          variant="emphasized"
-          color="critical"
-          disabled={empty || working}
-          onClick={() => setOpen(true)}
-        >
-          Delete all rules...
-        </Button>
+    <Modal
+      title={`Delete all rules in "${target?.name ?? ""}"?`}
+      show={target !== null}
+      size="small"
+      onDismiss={() => !working && onClose()}
+      footer={
+        <Flex gap={8}>
+          <Button
+            variant="accent"
+            color="critical"
+            disabled={working}
+            onClick={clear}
+          >
+            {working ? "Deleting..." : `Delete ${total} rules`}
+          </Button>
+          <Button variant="emphasized" disabled={working} onClick={onClose}>
+            Cancel
+          </Button>
+        </Flex>
+      }
+    >
+      <Flex flexDirection="column" gap={12}>
         <Text>
-          {count === null
-            ? "counting rules..."
-            : count.total === 0
-              ? "no rules stored"
-              : `${count.total} rule${count.total === 1 ? "" : "s"} (${count.enabled} enabled)`}
+          Deletes every rule and exception in this profile. This cannot be
+          undone. The profile, its matcher and its pipeline stay.
+        </Text>
+        <Text>
+          <Strong>Events keep their severity</Strong> until you deploy again. An
+          empty deploy gives every event the &quot;when no rule matches&quot;
+          setting.
         </Text>
       </Flex>
-      {note && (
-        <Flex alignItems="center" gap={8}>
-          {!note.ok && <CriticalIcon />}
-          <Text>{note.text}</Text>
-        </Flex>
-      )}
-
-      <Modal
-        title={`Delete all rules in "${profileName}"?`}
-        show={open}
-        size="small"
-        onDismiss={() => !working && setOpen(false)}
-        footer={
-          <Flex gap={8}>
-            <Button
-              variant="accent"
-              color="critical"
-              disabled={working}
-              onClick={clear}
-            >
-              {working ? "Deleting..." : `Delete ${count?.total ?? ""} rules`}
-            </Button>
-            <Button
-              variant="emphasized"
-              disabled={working}
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </Button>
-          </Flex>
-        }
-      >
-        <Flex flexDirection="column" gap={12}>
-          <Text>
-            Deletes every rule and exception in this profile. This cannot be
-            undone.
-          </Text>
-          <Text>
-            The profile itself stays: its route matcher, fallback severity and
-            pipeline are untouched, so you can start the rule set over.
-          </Text>
-          <Text>
-            <Strong>Events keep their current severity</Strong> until you deploy
-            again -- the deployed pipeline still holds the old rules. Deploying
-            an empty rule set makes every event fall back to this profile&apos;s
-            &quot;when no rule matches&quot; setting.
-          </Text>
-        </Flex>
-      </Modal>
-    </Flex>
+    </Modal>
   );
 };
 
@@ -141,6 +119,13 @@ interface Row {
   pipelineCustomId: string;
   deployed: boolean;
   routeIsLive: boolean;
+}
+
+/** A profile's deploy state plus its rule counts, for the table; `ruleTotal` is null until read. */
+interface ResetRow extends Row {
+  ruleTotal: number | null;
+  ruleEnabled: number;
+  ruleReadFailed: boolean;
 }
 
 /**
@@ -158,6 +143,17 @@ export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  const [query, setQuery] = useState("");
+  const [clearTarget, setClearTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [clearNote, setClearNote] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  // One read for every profile's rules, instead of one per row.
+  const { data: allRules, refetch: refetchRules } = useAllRules(registry);
 
   const profiles = useMemo(() => listProfiles(registry), [registry]);
 
@@ -205,6 +201,102 @@ export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
   }, [load]);
 
   const deployedCount = rows?.filter((r) => r.deployed).length ?? 0;
+
+  const tableRows: ResetRow[] = useMemo(
+    () =>
+      filterByProfileName(
+        (rows ?? []).map((row) => {
+          const read = allRules?.find((x) => x.profileId === row.id);
+          return {
+            ...row,
+            ruleTotal: read && !read.failed ? read.rules.length : null,
+            ruleEnabled:
+              read && !read.failed
+                ? read.rules.filter((r) => r.enabled).length
+                : 0,
+            ruleReadFailed: read?.failed ?? false,
+          };
+        }),
+        query,
+      ),
+    [rows, allRules, query],
+  );
+  const clearTotal =
+    tableRows.find((r) => r.id === clearTarget?.id)?.ruleTotal ?? 0;
+
+  const columns: DataTableColumnDef<ResetRow>[] = useMemo(
+    () => [
+      {
+        id: "name",
+        header: "Profile",
+        accessor: "name",
+        cell: ({ rowData }: { rowData: ResetRow }) => (
+          <Flex flexDirection="column" gap={2}>
+            <Strong>{rowData.name}</Strong>
+            <Text>{rowData.pipelineCustomId}</Text>
+          </Flex>
+        ),
+      },
+      {
+        id: "rules",
+        header: "Rules",
+        accessor: (row: ResetRow) => row.ruleTotal ?? -1,
+        alignment: "right" as const,
+        cell: ({ rowData }: { rowData: ResetRow }) => (
+          <Text>
+            {rowData.ruleReadFailed
+              ? "Could not read"
+              : rowData.ruleTotal === null
+                ? "..."
+                : rowData.ruleTotal === 0
+                  ? "No rules"
+                  : `${rowData.ruleTotal} (${rowData.ruleEnabled} enabled)`}
+          </Text>
+        ),
+      },
+      {
+        id: "status",
+        header: "Pipeline and route",
+        accessor: (row: ResetRow) =>
+          row.routeIsLive ? "Route live" : row.deployed ? "Deployed" : "",
+        cell: ({ rowData }: { rowData: ResetRow }) => (
+          <Flex alignItems="center" gap={8} flexWrap="wrap">
+            <Chip
+              color={rowData.deployed ? "success" : "neutral"}
+              size="condensed"
+            >
+              {rowData.deployed ? "Pipeline deployed" : "Not deployed"}
+            </Chip>
+            {rowData.routeIsLive && (
+              <Chip color="warning" size="condensed">
+                Route live
+              </Chip>
+            )}
+          </Flex>
+        ),
+      },
+      {
+        id: "actions",
+        header: "",
+        accessor: "id",
+        alignment: "right" as const,
+        cell: ({ rowData }: { rowData: ResetRow }) => (
+          <Button
+            variant="emphasized"
+            color="critical"
+            disabled={!rowData.ruleTotal}
+            onClick={() => {
+              setClearNote(null);
+              setClearTarget({ id: rowData.id, name: rowData.name });
+            }}
+          >
+            Delete all rules...
+          </Button>
+        ),
+      },
+    ],
+    [],
+  );
 
   const reset = async () => {
     setWorking(true);
@@ -286,36 +378,41 @@ export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
           <Paragraph>Checking what is deployed...</Paragraph>
         </Flex>
       ) : (
-        rows.map((row) => (
-          <Surface key={row.id} padding={12}>
-            <Flex flexDirection="column" gap={8}>
-              <Flex alignItems="center" gap={8} flexWrap="wrap">
-                <Strong>{row.name}</Strong>
-                <Chip
-                  color={row.deployed ? "success" : "neutral"}
-                  size="condensed"
-                >
-                  {row.deployed ? "Pipeline deployed" : "Not deployed"}
-                </Chip>
-                {row.routeIsLive && (
-                  <Chip color="warning" size="condensed">
-                    Route live
-                  </Chip>
-                )}
-                <Text>{row.pipelineCustomId}</Text>
-              </Flex>
-              <ClearRules profileId={row.id} profileName={row.name} />
-              {row.deployed && (
-                <Text>
-                  To take this profile&apos;s pipeline and route out of the
-                  tenant, select the profile and use Uninstall on the Pipeline
-                  screen.
-                </Text>
-              )}
+        <Flex flexDirection="column" gap={8}>
+          <TextInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Filter by profile name"
+            aria-label="Filter profiles by name"
+          />
+          {clearNote && (
+            <Flex alignItems="center" gap={8}>
+              {!clearNote.ok && <CriticalIcon />}
+              <Text>{clearNote.text}</Text>
             </Flex>
-          </Surface>
-        ))
+          )}
+          <AppTable data={tableRows} columns={columns} fullWidth>
+            <AppTable.Pagination
+              defaultPageSize={10}
+              pageSizeOptions={[10, 25, 50]}
+            />
+          </AppTable>
+          {query.trim() !== "" && (
+            <Text>
+              Showing {tableRows.length} of {profiles.length} profiles.
+            </Text>
+          )}
+        </Flex>
       )}
+      <ClearRulesDialog
+        target={clearTarget}
+        total={clearTotal}
+        onClose={() => setClearTarget(null)}
+        onDone={(note) => {
+          setClearNote(note);
+          void refetchRules();
+        }}
+      />
 
       <Heading level={4}>Reset the app</Heading>
       <Prose>
@@ -394,9 +491,8 @@ export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
             </Checkbox>
           )}
           <Text>
-            <Strong>Never touched:</Strong> events already processed keep the
-            severity they were given, other teams&apos; routes and pipelines,
-            and backup files you downloaded.
+            <Strong>Never touched:</Strong> severities already written, other
+            teams&apos; routes and pipelines, and your backup files.
           </Text>
           {deployedCount > 0 && !alsoUninstall && (
             <Flex gap={8} alignItems="center">

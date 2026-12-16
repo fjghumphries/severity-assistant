@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 import { settingsObjectsClient } from "@dynatrace-sdk/client-classic-environment-v2";
+import { enabledOf } from "./detectorValue";
 
 export interface AnomalyDetectorOption {
   objectId: string;
   name: string;
+  /** False when the detector is switched off (it raises no events, so a rule on it matches
+   * nothing); null when the settings object did not say. */
+  enabled: boolean | null;
 }
 
 const SCHEMA_ID = "builtin:davis.anomaly-detectors";
@@ -31,7 +35,7 @@ export function useAnomalyDetectors() {
     settingsObjectsClient
       .getSettingsObjects({
         schemaIds: SCHEMA_ID,
-        fields: "objectId,summary",
+        fields: "objectId,summary,value",
         pageSize: 500,
       })
       .then((result) => {
@@ -44,6 +48,7 @@ export function useAnomalyDetectors() {
             .map((item) => ({
               objectId: item.objectId,
               name: item.summary?.trim() || item.objectId,
+              enabled: enabledOf(item.value),
             })),
         );
         setIsLoading(false);

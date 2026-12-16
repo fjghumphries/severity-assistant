@@ -15,7 +15,11 @@ import { Button } from "@dynatrace/strato-components/buttons";
 import { Modal } from "@dynatrace/strato-components/overlays";
 
 import { Notice } from "../../components/Notice";
-import { detectorStatus } from "../../lib/rules/staleDetectors";
+import { initialTarget } from "../../lib/rules/editorTarget";
+import {
+  detectorIsDisabled,
+  detectorStatus,
+} from "../../lib/rules/staleDetectors";
 
 import {
   buildCandidate,
@@ -27,7 +31,6 @@ import type { AnomalyDetectorOption } from "../../lib/queries/useAnomalyDetector
 import type { RoleRegistry } from "../../lib/types/registry";
 import {
   eventTargetKey,
-  matchOf,
   targetText,
   type EventNameMatch,
 } from "../../lib/rules/eventNameMatch";
@@ -133,7 +136,7 @@ export const RuleEditorModal = ({
   onSaved,
 }: Props) => {
   const navigate = useNavigate();
-  const { kind, editing, target } = request;
+  const { kind, editing } = request;
   const isDefault = kind === "default";
 
   // A rule named automatically ("Detector: CPU Custom", or the event name) is not shown as a typed
@@ -155,27 +158,26 @@ export const RuleEditorModal = ({
       (editing.detector_id !== null && editing.name.startsWith("Detector: "));
     return looksAuto ? "" : editing.name;
   });
-  const [matchMode, setMatchMode] = useState<MatchMode>(
-    editing
-      ? editing.detector_id !== null
-        ? "detector"
-        : "event"
-      : target?.detectorId
-        ? "detector"
-        : "event",
+  // Where the editor opens (and whether the target is fixed because it came from a row) is decided
+  // once, by a pure function, from the request.
+  const [init] = useState(() => initialTarget(request, rules, kind));
+  const [changingTarget, setChangingTarget] = useState(false);
+  const [pickedMode, setMatchMode] = useState<MatchMode>(init.matchMode);
+  const [pickedEventName, setEventName] = useState(init.eventName);
+  const [pickedEventNameMatch, setEventNameMatch] = useState<EventNameMatch>(
+    init.eventNameMatch,
   );
-  const [eventName, setEventName] = useState(
-    editing?.event_name ?? target?.eventName ?? "",
+  const [pickedDetectorId, setDetectorId] = useState<string | null>(
+    init.detectorId,
   );
-  const [eventNameMatch, setEventNameMatch] = useState<EventNameMatch>(
-    matchOf({
-      event_name_match:
-        editing?.event_name_match ?? target?.eventNameMatch ?? null,
-    }),
-  );
-  const [detectorId, setDetectorId] = useState<string | null>(
-    editing?.detector_id ?? target?.detectorId ?? null,
-  );
+  // While the target is the fixed line a row asked for, it is what the row said, whatever else
+  // happens to the picker state underneath (a late-loading detector list, a stray change event):
+  // an exception added on a detector row can never open or save as an event-name one.
+  const pinned = init.fixed && !changingTarget;
+  const matchMode = pinned ? init.matchMode : pickedMode;
+  const eventName = pinned ? init.eventName : pickedEventName;
+  const eventNameMatch = pinned ? init.eventNameMatch : pickedEventNameMatch;
+  const detectorId = pinned ? init.detectorId : pickedDetectorId;
   const [ruleType, setRuleType] = useState<RuleType>(
     editing?.rule_type ?? "keyed",
   );
@@ -270,13 +272,6 @@ export const RuleEditorModal = ({
 
   const noun = isDefault ? "rule" : "exception";
 
-  // Opened from a row ("+ Exception" on an event or detector): the target is already decided, so show
-  // it as a clear fixed line instead of a picker. "Change" brings the picker back.
-  const targetFixed =
-    editing === null &&
-    (target?.detectorId !== undefined || (target?.eventName ?? "") !== "");
-  const [changingTarget, setChangingTarget] = useState(false);
-
   return (
     <Modal
       title={`${editing ? "Edit" : "Add"} ${noun}`}
@@ -320,7 +315,15 @@ export const RuleEditorModal = ({
                   the detector it should use now below.
                 </Notice>
               )}
-            {targetFixed && !changingTarget ? (
+            {matchMode === "detector" &&
+              detectorId !== null &&
+              detectorIsDisabled(detectorId, detectors, detectorsReadable) && (
+                <Notice tone="warning" title="This detector is switched off">
+                  It raises no events, so a rule on it has nothing to act on
+                  until the detector is switched on in Anomaly detection.
+                </Notice>
+              )}
+            {pinned ? (
               <Flex alignItems="center" gap={12} flexWrap="wrap">
                 <Text>
                   <Strong>

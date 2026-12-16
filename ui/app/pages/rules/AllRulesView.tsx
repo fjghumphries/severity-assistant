@@ -12,6 +12,7 @@ import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
 import { FilterBar } from "@dynatrace/strato-components/filters";
 import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 
+import Colors from "@dynatrace/strato-design-tokens/colors";
 import { AppTable } from "../../components/AppTable";
 import { KpiCard } from "../../components/KpiCard";
 import { QuickTabs } from "../../components/QuickTabs";
@@ -130,6 +131,11 @@ export const AllRulesView = ({
         id: "target",
         header: "Applies to",
         accessor: "target",
+        cell: ({ rowData }: { rowData: RuleRow }) => (
+          <span title={rowData.target}>
+            <Text>{rowData.target}</Text>
+          </span>
+        ),
       },
       {
         id: "kind",
@@ -162,10 +168,13 @@ export const AllRulesView = ({
         accessor: (row: RuleRow) => row.key,
         cell: ({ rowData }: { rowData: RuleRow }) => (
           <Button
-            variant="emphasized"
+            variant="default"
+            size="condensed"
+            aria-label={`Edit in ${rowData.profileName}`}
+            title={`Edit in ${rowData.profileName}`}
             onClick={() => onEdit(rowData.profileId)}
           >
-            Edit in {rowData.profileName}
+            Edit
           </Button>
         ),
       },
@@ -214,11 +223,13 @@ export const AllRulesView = ({
       <Flex gap={16} flexWrap="wrap">
         <KpiCard
           label="Rules"
+          accent={Colors.Border.Primary.Default}
           value={kpis.rules}
           detail="one per event or detector"
         />
         <KpiCard
           label="Exceptions"
+          accent={Colors.Border.Primary.Default}
           value={kpis.exceptions}
           detail="label conditions that override a rule"
         />
@@ -230,6 +241,7 @@ export const AllRulesView = ({
         />
         <KpiCard
           label="By value"
+          accent={Colors.Border.Primary.Default}
           value={kpis.byValue}
           detail="severity read from the event text"
         />

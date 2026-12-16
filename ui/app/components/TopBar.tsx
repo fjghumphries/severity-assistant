@@ -21,6 +21,38 @@ import { useFlowStatus } from "../lib/config/FlowStatus";
 import { describeMatcher, labelsFromRoles } from "../lib/config/matcherText";
 import { profileColor } from "../lib/config/profileColor";
 import { nextStep } from "../lib/deploy/nextStep";
+import { useAllRules } from "../lib/config/useAllRules";
+import { severityCounts } from "../lib/fleet/severityCounts";
+import { SeverityLadder } from "./SeverityLadder";
+
+/** The banner for the All profiles scope: the severity motif, and a one-line summary. */
+const AllProfilesBanner = ({ profileCount }: { profileCount: number }) => {
+  const { registry } = useEffectiveRegistry();
+  const { data } = useAllRules(registry);
+  const counts = severityCounts((data ?? []).flatMap((p) => p.rules));
+  return (
+    <Flex
+      alignItems="center"
+      gap={24}
+      flexWrap="wrap"
+      style={{ flex: "1 1 auto", minWidth: 0 }}
+    >
+      <Flex alignItems="center" gap={16}>
+        <SeverityLadder />
+        <Flex flexDirection="column" gap={2}>
+          <Heading level={4}>All profiles</Heading>
+          <Text>
+            {profileCount} profile{profileCount === 1 ? "" : "s"}
+            {data === null
+              ? ""
+              : `, ${counts.total} rule${counts.total === 1 ? "" : "s"}`}
+            . Choose one on the left to edit it.
+          </Text>
+        </Flex>
+      </Flex>
+    </Flex>
+  );
+};
 
 /**
  * The banner above the profile screens (Rules, Pipeline, Validate): which profile the screen is
@@ -82,12 +114,7 @@ export const TopBar = () => {
         paddingY={16}
       >
         {allProfiles ? (
-          <Flex flexDirection="column" gap={2}>
-            <Heading level={4}>All profiles</Heading>
-            <Text>
-              Showing every profile. Choose one on the left to edit it.
-            </Text>
-          </Flex>
+          <AllProfilesBanner profileCount={profiles.length} />
         ) : (
           <>
             {profiles.length > 1 && (

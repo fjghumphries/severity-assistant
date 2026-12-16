@@ -20,6 +20,7 @@ import { useRegistry, useSaveRegistry } from "../lib/config/useRegistry";
 import { validateRegistry } from "../lib/config/validateRegistry";
 import { isProbeableField } from "../lib/queries/fillRate";
 import { useFillRates } from "../lib/queries/useFillRates";
+import { newCustomRole } from "../lib/config/customRole";
 import type { RoleRegistry } from "../lib/types/registry";
 
 import { StepRow } from "../components/StepRow";
@@ -167,14 +168,39 @@ export const Setup = () => {
       >
         <Flex flexDirection="column" gap={12}>
           <Paragraph>
-            You say how severe an event is, optionally depending on who owns it
-            (a business unit, an application, a tier). The app writes and
-            maintains the OpenPipeline that applies it.
+            <Strong>First time here?</Strong> This short setup gets you ready to
+            set the severity of your Dynatrace events. You say how severe an
+            event is, optionally depending on who owns it, and the app writes
+            and maintains the OpenPipeline that applies it. Two things need to
+            exist first:
+          </Paragraph>
+          <Flex flexDirection="column" gap={4}>
+            <Text>
+              <Strong>1. Labels.</Strong> A label is a way of telling events
+              apart, such as Business Unit, Application, Tier or Stage. You
+              point each label at the field or tag in your tenant that holds its
+              value (for example primary_tags.bu). Rules and exceptions can then
+              say &quot;Business Unit = Payments&quot; without knowing where
+              that value lives.
+            </Text>
+            <Text>
+              <Strong>2. Your first profile.</Strong> A profile is one set of
+              rules together with the events it applies to. You choose which
+              events the first one takes (for example a label value) and give it
+              a name.
+            </Text>
+          </Flex>
+          <Paragraph>
+            <Strong>Nothing here is dangerous.</Strong> Setup only saves
+            settings inside this app. No event is touched until you publish the
+            pipeline and turn its route on, which you do later on the Pipeline
+            screen.
           </Paragraph>
           <Paragraph>
-            <Strong>Nothing changes in your tenant during setup.</Strong>{" "}
-            Settings are saved in the app; events are touched only after you
-            publish and turn the route on.
+            <Strong>Nothing here is final.</Strong> You can change the labels
+            under Settings and edit, add or remove profiles on the Profiles
+            screen at any time, including the one you create here if you are not
+            happy with it. You can also run this setup again from Help.
           </Paragraph>
           <Flex gap={8}>
             <Button variant="accent" color="primary" onClick={() => setStep(1)}>
@@ -200,8 +226,9 @@ export const Setup = () => {
         <Flex flexDirection="column" gap={16}>
           <LabelsExplainer />
           <Paragraph>
-            The suggested fields are common defaults: change any that differ in
-            your tenant. Leave a field empty to switch that label off.
+            These four labels are only suggestions. Rename them, point them at
+            the fields your tenant really uses, remove the ones you do not need
+            or add your own. Leave a field empty to switch a label off.
           </Paragraph>
           {draft.roles.map((role, i) => (
             <Flex
@@ -210,9 +237,19 @@ export const Setup = () => {
               alignItems="flex-end"
               flexWrap="wrap"
             >
-              <Flex flexDirection="column" gap={2} style={{ width: 180 }}>
+              <Flex flexDirection="column" gap={2} style={{ width: 200 }}>
                 <Paragraph>Label</Paragraph>
-                <Strong>{role.label}</Strong>
+                <TextInput
+                  value={role.label}
+                  placeholder="e.g. Region"
+                  onChange={(value) =>
+                    update({
+                      roles: draft.roles.map((r, j) =>
+                        j === i ? { ...r, label: value } : r,
+                      ),
+                    })
+                  }
+                />
               </Flex>
               <Flex flexDirection="column" gap={2} style={{ minWidth: 260 }}>
                 <Paragraph>Field or tag</Paragraph>
@@ -235,8 +272,26 @@ export const Setup = () => {
                 />
               </Flex>
               <Text>{rate(role.field)}</Text>
+              <Button
+                variant="emphasized"
+                onClick={() =>
+                  update({ roles: draft.roles.filter((_, j) => j !== i) })
+                }
+              >
+                Remove
+              </Button>
             </Flex>
           ))}
+          <Flex>
+            <Button
+              variant="emphasized"
+              onClick={() =>
+                update({ roles: [...draft.roles, newCustomRole(draft.roles)] })
+              }
+            >
+              + Add label
+            </Button>
+          </Flex>
           {error && <Paragraph>{error}</Paragraph>}
           <Flex gap={8}>
             <Button variant="emphasized" onClick={() => setStep(0)}>

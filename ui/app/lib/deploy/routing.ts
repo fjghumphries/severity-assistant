@@ -41,7 +41,82 @@ const isCatchAll = (matcher: string) => matcher.trim().toLowerCase() === "true";
 /** Where the app's route goes in the routing list. A specific profile goes first. The catch-all
  * profile goes right after the last other app-managed route, so every specific profile's route is
  * above it and wins; first-match-wins routing then leaves it only the events nobody else took. */
-export type RoutePlacement = "first" | "after-app-routes";
+export type RoutePlacement =
+  | "first"
+  | "after-app-routes"
+  /** By the profile order: `byOrder` lists the pipeline object ids of every profile, in order. The
+   * entry goes among the app's other entries according to that order; foreign entries keep their
+   * relative positions. */
+  | { byOrder: string[] };
+
+/** Where an entry goes among `others` so the app's entries follow `order`: just before the first
+ * app entry that comes later in the order, else just after the last one, else first. */
+function indexByOrder(
+  others: RoutingEntry[],
+  order: string[],
+  ownId: string,
+): number {
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const mine = rank.get(ownId);
+  if (mine === undefined) return 0;
+  let lastBefore = -1;
+  for (let i = 0; i < others.length; i += 1) {
+    const r = rank.get(others[i].pipelineId);
+    if (r === undefined) continue;
+    if (r > mine) return i;
+    lastBefore = i;
+  }
+  return lastBefore === -1 ? 0 : lastBefore + 1;
+}
+
+/** The app's entries (the ones whose pipeline is in `order`, first occurrence only), in the order
+ * they sit in the routing list now. */
+function appEntries(current: RoutingEntry[], order: string[]): RoutingEntry[] {
+  const own = new Set(order);
+  const seen = new Set<string>();
+  return current.filter((e) => {
+    if (!own.has(e.pipelineId) || seen.has(e.pipelineId)) return false;
+    seen.add(e.pipelineId);
+    return true;
+  });
+}
+
+/** True when the app's routes sit in a different order from `order` (pipeline object ids, the
+ * profile order). Profiles without a route are skipped: there is nothing to put in order. */
+export function routeOrderDiffers(
+  current: RoutingEntry[],
+  order: string[],
+): boolean {
+  const actual = appEntries(current, order).map((e) => e.pipelineId);
+  const present = new Set(actual);
+  const wanted = [...new Set(order)].filter((id) => present.has(id));
+  return actual.join("\u0000") !== wanted.join("\u0000");
+}
+
+/**
+ * Puts the app's routes in `order` by rewriting only the positions they already occupy: the entries
+ * swap among the app's own slots, so a route the app does not own never moves and nothing else is
+ * touched. Pure; the caller shows the result and asks before writing it.
+ */
+export function planRouteOrder(
+  current: RoutingEntry[],
+  order: string[],
+): { entries: RoutingEntry[]; changed: boolean } {
+  const mine = appEntries(current, order);
+  const byId = new Map(mine.map((e) => [e.pipelineId, e]));
+  const wanted = [...new Set(order)]
+    .filter((id) => byId.has(id))
+    .map((id) => byId.get(id) as RoutingEntry);
+  const slots = current.flatMap((e, i) => (mine.includes(e) ? [i] : []));
+  const entries = [...current];
+  slots.forEach((slot, i) => {
+    entries[slot] = wanted[i];
+  });
+  return {
+    entries,
+    changed: JSON.stringify(entries) !== JSON.stringify(current),
+  };
+}
 
 const isManaged = (e: RoutingEntry) =>
   e.description.startsWith(MANAGED_ROUTE_PREFIX);
@@ -79,7 +154,9 @@ export function planRoute(
   };
 
   let at = 0;
-  if (placement === "after-app-routes") {
+  if (typeof placement === "object") {
+    at = indexByOrder(others, placement.byOrder, pipelineObjectId);
+  } else if (placement === "after-app-routes") {
     const lastManaged = others.map(isManaged).lastIndexOf(true);
     at = lastManaged === -1 ? 0 : lastManaged + 1;
   }

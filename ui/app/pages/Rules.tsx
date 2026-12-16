@@ -21,7 +21,11 @@ import { simulate } from "../lib/simulate/simulate";
 import { isException, Rule } from "../lib/types/rule";
 import { RulesTree } from "./rules/RulesTree";
 import { useDetectorNameLookup } from "./rules/shared";
-import { staleDetectorRules } from "../lib/rules/staleDetectors";
+import {
+  disabledDetectorRules,
+  staleDetectorRules,
+} from "../lib/rules/staleDetectors";
+import { DisabledDetectorNotice } from "./rules/DisabledDetectorNotice";
 import { Notice } from "../components/Notice";
 
 /**
@@ -51,7 +55,10 @@ export const Rules = () => {
   } = useRegistry();
   const loadedOnce = useRef(false);
   if (!rulesLoading && !registryLoading) loadedOnce.current = true;
-  const { rows: discoveryRows } = useDiscovery("2h");
+  const { rows: discoveryRows, columns: discoveryCols } = useDiscovery(
+    "2h",
+    registry,
+  );
   const eventCatalogue = useMemo(
     () => deriveEventCatalogue(discoveryRows),
     [discoveryRows],
@@ -64,6 +71,11 @@ export const Rules = () => {
   const detectorsReadable = !detectorsLoading && detectorsError === undefined;
   const detectorName = useDetectorNameLookup(detectors, detectorsReadable);
   const staleRules = staleDetectorRules(rules, detectors, detectorsReadable);
+  const disabledRules = disabledDetectorRules(
+    rules,
+    detectors,
+    detectorsReadable,
+  );
 
   const counts = useMemo(() => {
     const enabled = rules.filter((r) => r.enabled);
@@ -78,7 +90,7 @@ export const Rules = () => {
   // from the discovery rows, so the figure is a lower bound (the Validate tab says the same).
   const coverage = useMemo(() => {
     if (!registry || discoveryRows.length === 0) return null;
-    const sim = simulate(discoveryRows, rules, registry);
+    const sim = simulate(discoveryRows, rules, registry, discoveryCols);
     const enabledRules = rules.filter((r) => r.enabled).length;
     return {
       percent:
@@ -91,7 +103,7 @@ export const Rules = () => {
       // not a low coverage, it is no estimate, so it must not be shown as a number.
       estimable: enabledRules > 0 && sim.skippedRules.length < enabledRules,
     };
-  }, [discoveryRows, rules, registry]);
+  }, [discoveryRows, discoveryCols, rules, registry]);
 
   const persist = async (next: Rule[]) => {
     await saveRules(next);
@@ -177,6 +189,11 @@ export const Rules = () => {
         </Notice>
       )}
 
+      <DisabledDetectorNotice
+        rules={disabledRules}
+        detectorName={detectorName}
+      />
+
       {/* One quiet line instead of a row of tiles: what the rules cover, and anything switched off. */}
       {coverage?.estimable && (
         <Text>
@@ -203,7 +220,6 @@ export const Rules = () => {
         registry={registry}
         detectorName={detectorName}
         eventCatalogue={eventCatalogue}
-        discoveryRows={discoveryRows}
         detectors={detectors}
         detectorsReadable={detectorsReadable}
         persist={persist}

@@ -161,28 +161,22 @@ export const UninstallSection = ({
       >
         <Flex flexDirection="column" gap={12}>
           <Flex flexDirection="column" gap={4}>
-            <Strong>What happens</Strong>
             <Text>
-              1. This profile's entry is removed from routing. Every other
-              route, including other profiles', is untouched.
-            </Text>
-            <Text>2. The pipeline {customId} is deleted.</Text>
-            <Text>
-              3. This profile's rules and settings stay in the app, so you can
-              deploy again later.
+              Removes this profile&apos;s route and deletes the pipeline{" "}
+              {customId}. Other routes are untouched. Its rules and settings
+              stay in the app, so you can deploy again.
             </Text>
           </Flex>
           {routeIsLive ? (
             <Flex gap={8} alignItems="center">
               <CriticalIcon />
               <Text>
-                The route is live: after this, events stop getting their
-                severity from this app. Severities already written to events are
-                not undone.
+                The route is live: events stop getting severities from this
+                profile. Severities already written stay.
               </Text>
             </Flex>
           ) : (
-            <Text>The route is not live, so no event processing changes.</Text>
+            <Text>The route is not live, so no events change.</Text>
           )}
           <Flex flexDirection="column" gap={4}>
             <Strong>Backups (saved as files on this computer)</Strong>

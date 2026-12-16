@@ -4,17 +4,10 @@
  * occur together), plus any value an existing rule already uses for that label. Pure.
  */
 
-import { KNOWN_FIELD_TO_COLUMN } from "../queries/derive";
+import { columnOfRole, slotColumns } from "../queries/discoveryColumns";
 import type { DiscoveryRow, RoleColumn } from "../types/discovery";
 import type { RoleRegistry } from "../types/registry";
 import { getConditions, type Rule } from "../types/rule";
-
-const ROLE_TO_COLUMN: Record<string, RoleColumn> = {
-  business_unit: "bu",
-  application: "app",
-  tier: "tier",
-  stage: "stage",
-};
 
 export interface ValueOption {
   value: string;
@@ -27,9 +20,9 @@ export function columnFor(
   registry: RoleRegistry,
   role: string,
 ): RoleColumn | undefined {
-  const def = registry.roles.find((r) => r.role === role);
-  if (!def) return undefined;
-  return ROLE_TO_COLUMN[def.role] ?? KNOWN_FIELD_TO_COLUMN[def.field];
+  // Rows here come from the Validate query, whose columns are the four fixed ones; a label with
+  // no column among them has no values to offer (never an empty column, which reads as "not set").
+  return columnOfRole(slotColumns(registry), role);
 }
 
 export function labelValueOptions(

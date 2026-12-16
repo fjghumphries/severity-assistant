@@ -23,6 +23,10 @@ interface Props {
   tone?: StatTone;
   /** Opens the drilldown. The card is inert when `value` is 0. */
   onClick?: () => void;
+  /** Extra content under the detail, such as a small bar. */
+  children?: React.ReactNode;
+  /** A coloured left edge for a card that is not about attention, so a row of cards reads as one family. */
+  accent?: string;
 }
 
 /**
@@ -35,6 +39,8 @@ export const KpiCard = ({
   detail,
   tone = "neutral",
   onClick,
+  children,
+  accent,
 }: Props) => {
   const active = onClick !== undefined && Number(value) > 0;
   return (
@@ -56,7 +62,15 @@ export const KpiCard = ({
       <Surface
         padding={12}
         elevation={active ? "raised" : "flat"}
-        style={{ height: "100%" }}
+        style={{
+          height: "100%",
+          boxSizing: "border-box",
+          // A coloured edge only for a figure that calls for attention, so a quiet card stays quiet.
+          borderLeft:
+            (TONE_COLOR[tone] ?? accent)
+              ? `4px solid ${TONE_COLOR[tone] ?? accent}`
+              : undefined,
+        }}
       >
         <Flex flexDirection="column" gap={4}>
           <Text
@@ -73,6 +87,7 @@ export const KpiCard = ({
             {value}
           </Heading>
           {detail && <Text textStyle="small">{detail}</Text>}
+          {children}
         </Flex>
       </Surface>
     </button>

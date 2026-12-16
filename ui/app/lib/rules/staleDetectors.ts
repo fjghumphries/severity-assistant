@@ -11,6 +11,8 @@ import type { Rule } from "../types/rule";
 export interface DetectorRef {
   objectId: string;
   name: string;
+  /** False when the detector is switched off; null or absent when unknown. */
+  enabled?: boolean | null;
 }
 
 export type DetectorStatus = "found" | "missing" | "unknown";
@@ -51,5 +53,34 @@ export function staleDetectorRules(
       r.enabled &&
       r.detector_id !== null &&
       detectorStatus(r.detector_id, detectors, readable) === "missing",
+  );
+}
+
+/** True only when the detector was read and is switched off. Unknown or missing is not "disabled". */
+export function detectorIsDisabled(
+  id: string,
+  detectors: readonly DetectorRef[],
+  readable: boolean,
+): boolean {
+  if (!readable) return false;
+  return detectors.find((d) => d.objectId === id)?.enabled === false;
+}
+
+/**
+ * Enabled rules whose detector exists but is switched off: the detector raises no events, so the
+ * rule has nothing to act on. Never returns a rule when the detectors could not be read or the
+ * detector is missing (that is `staleDetectorRules`'s case, not this one).
+ */
+export function disabledDetectorRules(
+  rules: readonly Rule[],
+  detectors: readonly DetectorRef[],
+  readable: boolean,
+): Rule[] {
+  if (!readable) return [];
+  return rules.filter(
+    (r) =>
+      r.enabled &&
+      r.detector_id !== null &&
+      detectorIsDisabled(r.detector_id, detectors, readable),
   );
 }

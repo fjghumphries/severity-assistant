@@ -74,6 +74,13 @@ export interface RoleRegistry {
    * app's other routes, and its matcher is always "every event" (see `effectiveRegistry`).
    */
   catchAllProfileId?: string;
+  /**
+   * The order of the specific profiles (profile ids, first = wins where matchers overlap), which the
+   * app's routes follow. The catch-all is never listed: it is always last. A profile missing from
+   * the list (a new one) counts as last among the specific ones; ids of removed profiles are ignored.
+   * Absent = the order the profiles are listed in. See `orderedProfileIds`.
+   */
+  profileOrder?: string[];
   /** The first profile's own name (it is the registry's top-level fields). Absent = "Default". */
   defaultProfileName?: string;
   /** True once the first profile was removed: it is no longer listed. Never the last profile. */

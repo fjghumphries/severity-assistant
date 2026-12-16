@@ -3,7 +3,9 @@ import {
   DETECTOR_NOT_FOUND,
   DETECTOR_UNKNOWN,
   detectorDisplayName,
+  detectorIsDisabled,
   detectorStatus,
+  disabledDetectorRules,
   staleDetectorRules,
 } from "./staleDetectors";
 
@@ -52,5 +54,42 @@ describe("staleDetectorRules", () => {
 
   it("an empty tenant with a readable list marks every detector rule", () => {
     expect(staleDetectorRules([rule("d1")], [], true)).toHaveLength(1);
+  });
+});
+
+describe("disabled detectors", () => {
+  const list = [
+    { objectId: "on", name: "On", enabled: true },
+    { objectId: "off", name: "Off", enabled: false },
+    { objectId: "unk", name: "Unknown", enabled: null },
+    { objectId: "none", name: "No flag" },
+  ];
+
+  it("is disabled only when read and explicitly switched off", () => {
+    expect(detectorIsDisabled("off", list, true)).toBe(true);
+    expect(detectorIsDisabled("on", list, true)).toBe(false);
+    expect(detectorIsDisabled("unk", list, true)).toBe(false);
+    expect(detectorIsDisabled("none", list, true)).toBe(false);
+    expect(detectorIsDisabled("gone", list, true)).toBe(false);
+  });
+
+  it("never warns when the detectors could not be read or the list is empty", () => {
+    expect(detectorIsDisabled("off", list, false)).toBe(false);
+    expect(detectorIsDisabled("off", [], true)).toBe(false);
+    expect(disabledDetectorRules([rule("off")], list, false)).toEqual([]);
+    expect(disabledDetectorRules([rule("off")], [], true)).toEqual([]);
+  });
+
+  it("lists enabled rules on a disabled detector, not event rules, switched-off rules or deleted detectors", () => {
+    const rules = [
+      rule("off"),
+      rule("off", { rule_id: "r-off-2", enabled: false }),
+      rule("on"),
+      rule("gone"),
+      rule(null),
+    ];
+    expect(
+      disabledDetectorRules(rules, list, true).map((r) => r.rule_id),
+    ).toEqual(["r-off"]);
   });
 });

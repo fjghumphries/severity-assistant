@@ -35,8 +35,10 @@ import {
 } from "../../lib/rules/group";
 import type { RoleRegistry } from "../../lib/types/registry";
 import { getConditions, isException, type Rule } from "../../lib/types/rule";
-import { detectorStatus } from "../../lib/rules/staleDetectors";
-import type { DiscoveryRow } from "../../lib/types/discovery";
+import {
+  detectorIsDisabled,
+  detectorStatus,
+} from "../../lib/rules/staleDetectors";
 import { QuickstartWizard } from "./QuickstartWizard";
 import { eventTargetKey, targetText } from "../../lib/rules/eventNameMatch";
 import { RuleEditorModal, type EditorRequest } from "./RuleEditorModal";
@@ -48,8 +50,6 @@ interface Props {
   registry: RoleRegistry;
   detectorName: (id: string) => string;
   eventCatalogue: EventCatalogueEntry[];
-  /** The recent events, for the quickstart wizard. */
-  discoveryRows: DiscoveryRow[];
   detectors: AnomalyDetectorOption[];
   /** False while the detectors load or reading them failed: a detector is then "unknown", not missing. */
   detectorsReadable: boolean;
@@ -169,7 +169,6 @@ export const RulesTree = ({
   registry,
   detectorName,
   eventCatalogue,
-  discoveryRows,
   detectors,
   detectorsReadable,
   persist,
@@ -179,7 +178,13 @@ export const RulesTree = ({
   // Which rows are open, keyed by the target's stable key rather than by row position, so a save
   // (which re-derives every row) or a deleted/re-sorted row cannot close or shift an open one.
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
-  const [editor, setEditor] = useState<EditorRequest | null>(null);
+  const [editor, setEditorRequest] = useState<EditorRequest | null>(null);
+  // A new key per opening, so one opening's choices can never carry into the next.
+  const [editorOpening, setEditorOpening] = useState(0);
+  const setEditor = (req: EditorRequest | null) => {
+    if (req !== null) setEditorOpening((n) => n + 1);
+    setEditorRequest(req);
+  };
   const [quickstart, setQuickstart] = useState(false);
   const [deleting, setDeleting] = useState<{
     rule: Rule;
@@ -302,6 +307,18 @@ export const RulesTree = ({
               <span title="Matches every event whose name fits this pattern, ignoring case">
                 <Chip color="primary" size="condensed">
                   Pattern
+                </Chip>
+              </span>
+            )}
+          {rowData.group.kind === "detector" &&
+            detectorIsDisabled(
+              rowData.group.target,
+              detectors,
+              detectorsReadable,
+            ) && (
+              <span title="This detector is switched off, so it raises no events and this rule has nothing to act on. Switch it on in Anomaly detection, or point the rule at one that is on.">
+                <Chip color="warning" size="condensed">
+                  Detector off
                 </Chip>
               </span>
             )}
@@ -457,7 +474,8 @@ export const RulesTree = ({
             + Add rule
           </Button>
           <Button
-            variant="default"
+            variant="emphasized"
+            color="primary"
             disabled={busy}
             onClick={() => setQuickstart(true)}
           >
@@ -586,7 +604,6 @@ export const RulesTree = ({
         <QuickstartWizard
           rules={rules}
           registry={registry}
-          discoveryRows={discoveryRows}
           detectorName={detectorName}
           detectorKnown={(id) =>
             detectorsReadable && detectorStatus(id, detectors, true) === "found"
@@ -598,6 +615,7 @@ export const RulesTree = ({
 
       {editor && (
         <RuleEditorModal
+          key={editorOpening}
           request={editor}
           rules={rules}
           registry={registry}
@@ -652,8 +670,8 @@ export const RulesTree = ({
           </Text>
           <Text>
             {deleting && !isException(deleting.rule)
-              ? "Deleting a rule leaves any exceptions on this event in place, but they will then have no rule beneath them."
-              : "The exceptions after it keep their relative order."}
+              ? "Its exceptions stay, with no rule beneath them."
+              : "The other exceptions keep their order."}
           </Text>
           <Text>This takes effect on events only once you deploy.</Text>
         </Flex>

@@ -612,6 +612,13 @@ describe("compile: default grouping", () => {
         ?.inlineLookup?.inlineLookupTable,
     ).toBe(JSON.stringify([[["Foo"], "2"]]));
     expect(result.stats.defaultGroupCount).toBe(2);
+    expect(result.stats.lookupEntryCount).toBe(2);
+    expect(result.stats.longestLookupKeys).toEqual(
+      [
+        { key: "Foo", family: "EVT", chars: 3 },
+        { key: "obj1", family: "DET", chars: 4 },
+      ].sort((a, b) => b.chars - a.chars),
+    );
   });
 
   test("the merge processor is emitted only when keyed and threshold defaults coexist", () => {

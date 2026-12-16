@@ -15,6 +15,7 @@ import { DeployBanner } from "./components/DeployBanner";
 import { SetupBanner } from "./components/SetupBanner";
 import { Setup } from "./pages/Setup";
 import { FlowStatusProvider } from "./lib/config/FlowStatus";
+import { SettingsAccessProvider } from "./lib/config/SettingsAccess";
 import { needsSetup } from "./lib/config/firstRun";
 import {
   ProfileProvider,
@@ -145,8 +146,10 @@ const Shell = () => {
 
 export const App = () => (
   <ProfileProvider>
-    <FlowStatusProvider>
-      <Shell />
-    </FlowStatusProvider>
+    <SettingsAccessProvider>
+      <FlowStatusProvider>
+        <Shell />
+      </FlowStatusProvider>
+    </SettingsAccessProvider>
   </ProfileProvider>
 );

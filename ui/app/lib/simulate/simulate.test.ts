@@ -1,4 +1,5 @@
 import { simulate } from "./simulate";
+import { discoveryColumns } from "../queries/discoveryColumns";
 import type { DiscoveryRow } from "../types/discovery";
 import type { RoleRegistry } from "../types/registry";
 import { emptyRule, Rule, setConditions } from "../types/rule";
@@ -163,5 +164,25 @@ describe("simulate", () => {
     );
     expect(r.matchedEvents).toBe(0);
     expect(r.changedEvents).toBe(24);
+  });
+
+  test("a label with its own discovery column is evaluated from that column, not skipped", () => {
+    const withExtra: DiscoveryRow[] = [
+      { ...row("CPU", "bu1", "prod", "3", 10), r_weird: "x" },
+      { ...row("CPU", "bu1", "prod", "3", 6), r_weird: "y" },
+      { ...row("CPU", "bu1", "prod", "3", 4), r_weird: null },
+    ];
+    const rules = [
+      rule({ event_name: "CPU", severity: "3" }),
+      setConditions(rule({ event_name: "CPU", severity: "1", order: 0 }), [
+        { role: "weird", value: "x" },
+      ]),
+    ];
+    // The rows carry the column: the exception is evaluable and changes the 10 "x" events.
+    const r = simulate(withExtra, rules, registry, discoveryColumns(registry));
+    expect(r.skippedRules).toHaveLength(0);
+    expect(r.changedEvents).toBe(10);
+    // Rows without the column (default: the four fixed ones) still skip it, never guess.
+    expect(simulate(withExtra, rules, registry).skippedRules).toHaveLength(1);
   });
 });

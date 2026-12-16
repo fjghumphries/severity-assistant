@@ -22,7 +22,7 @@ describe("buildThresholdScript with optional bounds", () => {
     expect(s).not.toContain('"2"');
   });
 
-  it("all four set keeps the original Informational (5) below the lowest", () => {
+  it("all four set keeps the original Information (5) below the lowest", () => {
     const s = buildThresholdScript(rule("50,20,10,5"), "dt.temp.sev_exception");
     expect(s).toContain('else: "5")');
   });

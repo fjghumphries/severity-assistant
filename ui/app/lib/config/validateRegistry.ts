@@ -41,10 +41,17 @@ export function validateRegistry(registry: RoleRegistry): ValidationIssue[] {
     }
     roleIds.add(role.role);
 
-    if (!role.field.trim()) {
+    // A switched-off label is allowed to have no field (Setup says "leave it empty to switch it off").
+    if (role.enabled && !role.field.trim()) {
       issues.push({
         field: `roles.${role.role}`,
-        message: `Role "${role.label}" has no field mapped. Map a field or disable it.`,
+        message: `Label "${role.label || role.role}" has no field mapped. Map a field, switch it off or remove it.`,
+      });
+    }
+    if (role.enabled && !role.label.trim()) {
+      issues.push({
+        field: `roles.${role.role}`,
+        message: "A label that is switched on needs a name.",
       });
     }
   }

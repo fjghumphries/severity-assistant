@@ -106,7 +106,7 @@ export function buildThresholdScript(rule: Rule, targetField: string): string {
   const bounds = parseBounds(rule.threshold_bounds);
   const severities = ["1", "2", "3", "4"];
 
-  // Below every bound: Informational (5) only when all four severities are set (the original
+  // Below every bound: Information (5) only when all four severities are set (the original
   // behaviour); with any left blank the rule gives no severity there, so the target keeps what it
   // had (an earlier exception, or nothing so the default / fallback applies).
   let chain = allBoundsSet(bounds) ? '"5"' : targetField;

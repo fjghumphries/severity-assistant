@@ -17,13 +17,13 @@ const WELL_KNOWN: FieldLabels = {
   "dt.davis.is_merging_allowed": "Merging allowed",
 };
 
-type Tok =
+export type Tok =
   | { t: "id"; v: string }
   | { t: "str"; v: string }
   | { t: "num"; v: string }
   | { t: "op"; v: string };
 
-function tokenize(src: string): Tok[] | null {
+export function tokenize(src: string): Tok[] | null {
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {

@@ -7,7 +7,12 @@ import { HealthIndicator } from "@dynatrace/strato-components/content";
 import { CheckmarkIcon } from "@dynatrace/strato-icons";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 
-import { useAllProfilesScope, useProfiles } from "../lib/config/ProfileContext";
+import {
+  useAllProfilesScope,
+  useEffectiveRegistry,
+  useProfiles,
+} from "../lib/config/ProfileContext";
+import { useAllRules } from "../lib/config/useAllRules";
 import { useProfileStatuses } from "../lib/config/useProfileStatuses";
 import {
   PROFILE_STATUS_LABEL,
@@ -22,6 +27,7 @@ const DOT: Record<
   live: "good",
   deployed: "neutral",
   "not-routed": "neutral",
+  "no-access": "warning",
   "not-deployed": "warning",
   outdated: "warning",
   "changes-pending": "warning",
@@ -92,6 +98,14 @@ export const ProfileList = () => {
   const { profiles, profileId, setProfileId } = useProfiles();
   const { allProfiles, setAllProfiles } = useAllProfilesScope();
   const statuses = useProfileStatuses();
+  const { registry } = useEffectiveRegistry();
+  const { data: allRules } = useAllRules(registry);
+  const ruleCount = new Map(
+    (allRules ?? []).map((r) => [
+      r.profileId,
+      r.failed ? null : r.rules.length,
+    ]),
+  );
   const [query, setQuery] = useState("");
 
   const shown = useMemo(() => {
@@ -125,7 +139,17 @@ export const ProfileList = () => {
             >
               <Flex alignItems="center" justifyContent="space-between" gap={8}>
                 <Text style={{ minWidth: 0 }}>{p.name}</Text>
-                <StatusMark status={status} />
+                <Flex alignItems="center" gap={8}>
+                  {ruleCount.get(p.id) != null && (
+                    <Text
+                      style={{ color: Colors.Text.Neutral.Subdued }}
+                      title="Rules in this profile"
+                    >
+                      {ruleCount.get(p.id)}
+                    </Text>
+                  )}
+                  <StatusMark status={status} />
+                </Flex>
               </Flex>
             </Row>
           );

@@ -28,6 +28,7 @@ import {
 } from "./processors";
 import { CompileResult, CompilerOptions, Processor } from "./types";
 import { checkProcessorSyntax } from "./syntax";
+import { ruleTarget } from "./keys";
 import { validateCompiledPipeline } from "./validate";
 
 /** A threshold rule's `parse_pattern` must capture into this fixed name so the compiler can
@@ -179,11 +180,25 @@ export function compile(
       0,
     );
 
+  const lookupKeys = defaultGroups.flatMap((g) =>
+    g.rules.flatMap((r) => {
+      const t = ruleTarget(r);
+      return t
+        ? [{ key: t.value, family: t.family, chars: t.value.length }]
+        : [];
+    }),
+  );
+  const longestLookupKeys = [...lookupKeys]
+    .sort((a, b) => b.chars - a.chars || a.key.localeCompare(b.key))
+    .slice(0, 3);
+
   return {
     ok: true,
     pipeline,
     warnings,
     stats: {
+      lookupEntryCount: lookupKeys.length,
+      longestLookupKeys,
       processorCount: processors.length,
       exceptionProcessorCount: exceptions.length,
       defaultGroupCount: defaultGroups.length,

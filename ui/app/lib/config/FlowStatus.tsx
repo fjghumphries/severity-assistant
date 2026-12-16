@@ -19,6 +19,7 @@ import { describeRouteStateFor } from "../deploy/routing";
 import type { DeployKind, RouteKind } from "../deploy/nextStep";
 import { useEffectiveRegistry, useProfiles } from "./ProfileContext";
 import { useRules } from "./useRules";
+import { useCannotReadPipelines } from "./SettingsAccess";
 import { DEPLOYMENT_CHANGED_KEY, notifyStateChanged } from "./stateEvents";
 
 /** Whether what is deployed matches what the saved rules and settings would compile to. */
@@ -67,6 +68,7 @@ export const FlowStatusProvider = ({
   const { profiles, profileId } = useProfiles();
   const { rules, isLoading: rulesLoading } = useRules();
   const [version, setVersion] = useState(0);
+  const cannotRead = useCannotReadPipelines();
   const [tenant, setTenant] = useState<{
     pipelines: Map<string, string> | null;
     routing: { pipelineId: string; enabled: boolean; matcher: string }[] | null;
@@ -84,7 +86,10 @@ export const FlowStatusProvider = ({
   }, []);
 
   useEffect(() => {
-    if (!customId) return;
+    if (!customId || cannotRead) {
+      setLive(undefined);
+      return;
+    }
     let cancelled = false;
     setLive(undefined);
     readLivePipeline(customId)
@@ -98,7 +103,7 @@ export const FlowStatusProvider = ({
     return () => {
       cancelled = true;
     };
-  }, [customId, version]);
+  }, [customId, version, cannotRead]);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,7 +136,10 @@ export const FlowStatusProvider = ({
         tone: enabled > 0 ? "success" : "warning",
       };
     }
-    if (tenant?.pipelines && registry) {
+    if (cannotRead) {
+      // Reading is not allowed, so "not deployed" would be a guess: say what is true.
+      out.pipeline = { label: "No access", tone: "warning" };
+    } else if (tenant?.pipelines && registry) {
       const objectId = tenant.pipelines.get(registry.pipelineCustomId);
       if (!objectId) {
         out.pipeline = { label: "Not deployed", tone: "warning" };
@@ -158,7 +166,7 @@ export const FlowStatusProvider = ({
       }
     }
     return out;
-  }, [profiles.length, rules, rulesLoading, tenant, registry]);
+  }, [profiles.length, rules, rulesLoading, tenant, registry, cannotRead]);
 
   const deploy = useMemo((): DeployState | null => {
     if (!registry || rulesLoading || live === undefined) return null;

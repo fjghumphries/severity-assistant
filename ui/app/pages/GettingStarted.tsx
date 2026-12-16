@@ -101,7 +101,7 @@ const FAQ: Faq[] = [
   {
     topic: "Going live and undoing",
     q: "Will problems pick up the severity I set on events?",
-    a: "A problem takes the severity of its most severe event, when it is created or updated. So only problems opened after the route goes live are affected; existing problems and severities already written to events are not changed, and cannot be unwritten. Dynatrace shows only Critical, Major and Minor (1 to 3) as problem severities: Warning (4) and Informational (5) events appear in the event list and can join a problem, but do not raise one on their own, and a problem's severity only ever increases. The app writes the severity as a number, the form Dynatrace Intelligence expects, and the event severities it writes are visible on the Validate screen.",
+    a: "A problem takes the severity of its most severe event, when it is created or updated. So only problems opened after the route goes live are affected; existing problems and severities already written to events are not changed, and cannot be unwritten. Problems can show all five levels, Critical to Information. Events of the Warning type do not open a problem on their own; they can appear in a problem as an extra Information event. That is a kind of event, not the severity level 4, and an alert event that has severity 4 or 5 does open a problem. A problem's severity only ever increases. The app writes the severity as a number, the form Dynatrace Intelligence expects, and the event severities it writes are visible on the Validate screen.",
   },
   {
     topic: "Going live and undoing",
@@ -116,7 +116,7 @@ const FAQ: Faq[] = [
   {
     topic: "Concepts",
     q: "What is the Quickstart?",
-    a: "A way to give a profile its first rules in one pass. On Rules, choose Quickstart (it is also offered when a profile has no rules). It lists the anomaly detectors and event names seen in the last 2 hours, with how many events each covers and the severity it arrives with. Names that share wording are grouped into one starts-with row, and events from a detector are one row for the detector. Pick a fixed severity for each one you care about, or use Same as it arrives; skipped rows are left alone, and targets that already have a rule are marked and cannot be created twice. Review the list, then create: one confirmed save, and nothing reaches an event until you publish and enable the route. Problem updates and annotations are hidden by default (they are bookkeeping, not alerts); a switch shows them. Add exceptions and by-value rules afterwards in the normal editor.",
+    a: "A way to give a profile its first rules in one pass. On Rules, choose Quickstart (it is also offered when a profile has no rules). Choose a period (7 days by default, up to 30) and select Run: it lists the anomaly detectors and event names this profile's matcher would have taken in that period (for the catch-all, the events no other profile's matcher takes), with how many events each covers and the severity it arrives with. Names that share wording are grouped into one starts-with row, and events from a detector are one row for the detector. Pick a fixed severity for each one you care about, or use Same as it arrives; skipped rows are left alone, and targets that already have a rule are marked and cannot be created twice. Review the list, then create: one confirmed save, and nothing reaches an event until you publish and enable the route. Problem updates and annotations are hidden by default (they are bookkeeping, not alerts); a switch shows them. Add exceptions and by-value rules afterwards in the normal editor. Nothing is read until you select Run, because the query reads every event in the period: on a large tenant 30 days can be about 100 GB. It is an estimate: an event that another route higher up takes still counts.",
   },
   {
     topic: "Concepts",
@@ -131,7 +131,7 @@ const FAQ: Faq[] = [
   {
     topic: "Concepts",
     q: "What do the severity levels mean?",
-    a: "They follow Dynatrace's standardized event severity: 1 Critical (complete outage, direct customer impact), 2 Major (significant degradation), 3 Minor (slowdown that affects the experience), 4 Warning (noticeable issue, no significant customer impact), 5 Informational. A problem takes the most severe level of its events and shows only Critical, Major and Minor; Warning and Informational events can join a problem but do not raise one on their own. A problem's severity only ever increases.",
+    a: "They follow Dynatrace's standardized event severity: 1 Critical (complete outage, direct customer impact), 2 Major (significant degradation), 3 Minor (slowdown that affects the experience), 4 Warning (noticeable issue, no significant customer impact), 5 Information. A problem takes the most severe level of its events and shows it as Critical, Major, Minor, Warning or Information. Events of the Warning type (a kind of event, not the level 4) do not open a problem on their own and show in a problem as an extra Information event. A problem's severity only ever increases.",
   },
   {
     topic: "Concepts",
@@ -186,7 +186,7 @@ const FAQ: Faq[] = [
   {
     topic: "Checking the result",
     q: "What does the coverage percentage on the Rules screen mean?",
-    a: "The share of the last two hours of events that at least one rule matches. It is an estimate and a lower bound: threshold rules and detector rules cannot be evaluated from that data, so real coverage is at least this high.",
+    a: "The share of the last two hours of events that at least one rule matches. It is an estimate and a lower bound: threshold rules and detector rules cannot be evaluated from that data, so real coverage is at least this high. Rules on labels you added yourself are included. On the Validate screen they are still skipped, and the screen says so.",
   },
   {
     topic: "Going live and undoing",
@@ -249,6 +249,21 @@ const FAQ: Faq[] = [
     topic: "Reference: what the app builds",
     q: "Which fields does it write on an event?",
     a: "event.severity, plus sa.source (whether a rule, an exception, or nothing matched) and sa.original_severity (what the event arrived with) so the Validate screen can show what changed.",
+  },
+  {
+    topic: "Working with many profiles",
+    q: "Two profiles could match the same event. Which one gets it?",
+    a: "The one higher in the Order column on Profiles. Routing is first match wins, so the profile below only gets the events the one above does not take. Use the arrows to change the order and save, then choose Apply order if the notice says the routes are out of order. Applying only moves this app's routes, into the places they already occupy, so other teams' routes never move. The catch-all is always last. Profiles warns when two matchers may overlap. \"May overlap\" means the app cannot rule it out, for example when the two matchers use different fields, so check the events with Validate.",
+  },
+  {
+    topic: "Working with many profiles",
+    q: "How do I create a profile like an existing one for another team?",
+    a: "Choose Duplicate... on its row, give the copy a name and a different matcher, and it starts with copies of the same rules and exceptions, fallback severity and security context. It is not deployed and has no route, so nothing changes until you publish it and turn its route on. A copy cannot have the same matcher as another profile, so two profiles never take the same events by accident.",
+  },
+  {
+    topic: "Working with many profiles",
+    q: "What do Off and Live mean on Profiles and Pipeline?",
+    a: "Live means the profile's route is enabled, so the events it matches go through its pipeline. Off means the route is disabled and the profile changes nothing. Flipping the switch asks first and shows the resulting route order and warnings, and nothing is written until you confirm. You can only turn a profile Live once its pipeline is published and up to date.",
   },
   {
     topic: "Working with many profiles",

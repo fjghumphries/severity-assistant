@@ -7,11 +7,12 @@ import {
   Strong,
 } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
-import { Checkbox } from "@dynatrace/strato-components/forms";
+import { Checkbox, Switch } from "@dynatrace/strato-components/forms";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 
 import { downloadBackup, makeBackup } from "../../lib/backup/backupFile";
 import {
+  readPipelineIndex,
   readRouting,
   ROUTING_SCHEMA_ID,
   writeRouting,
@@ -22,8 +23,12 @@ import {
   isLastAppRoute,
   planRoute,
   RouteAction,
+  RoutePlacement,
   RouteStateName,
 } from "../../lib/deploy/routing";
+import { useSharedRegistry } from "../../lib/config/ProfileContext";
+import { routeOrderIds } from "../../lib/config/profileOrder";
+import { routeSwitchState } from "../../lib/deploy/routeSwitch";
 import { Intro } from "../../components/HelpTip";
 
 interface Props {
@@ -72,10 +77,14 @@ export const RouteSection = ({
   const [writing, setWriting] = useState(false);
   const [backupFirst, setBackupFirst] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const { registry } = useSharedRegistry();
+  const [pipelines, setPipelines] = useState<Map<string, string> | null>(null);
 
   const load = useCallback(async () => {
     try {
       setRouting(await readRouting());
+      // Where the route goes follows the profile order; without the index it falls back to the old rule.
+      readPipelineIndex().then(setPipelines, () => setPipelines(null));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -98,10 +107,25 @@ export const RouteSection = ({
     [routing, pipelineObjectId, matcher],
   );
   const stateName = state?.state ?? null;
+  const sw = routeSwitchState({
+    route: stateName,
+    deployed: true,
+    upToDate: pipelineUpToDate,
+    writable: true,
+  });
   useEffect(() => {
     onState?.(stateName);
   }, [stateName, onState]);
 
+  // The route goes among the app's other routes by the profile order (the catch-all last).
+  const placement = useMemo<RoutePlacement>(() => {
+    const ids = registry && pipelines ? routeOrderIds(registry, pipelines) : [];
+    return ids.includes(pipelineObjectId)
+      ? { byOrder: ids }
+      : catchAll
+        ? "after-app-routes"
+        : "first";
+  }, [registry, pipelines, pipelineObjectId, catchAll]);
   const plan = useMemo(
     () =>
       routing && pending
@@ -111,10 +135,10 @@ export const RouteSection = ({
             matcher,
             pending,
             routeDescription,
-            catchAll ? "after-app-routes" : "first",
+            placement,
           )
         : null,
-    [routing, pending, pipelineObjectId, matcher, routeDescription, catchAll],
+    [routing, pending, pipelineObjectId, matcher, routeDescription, placement],
   );
   // The catch-all must be the last of the app's routes, or it would take events that belong to a
   // specific profile. Offered as a fix, never moved silently.
@@ -157,9 +181,10 @@ export const RouteSection = ({
         tip={
           <>
             Routing decides which events go through this pipeline. Enabling it
-            is what makes severities change. The route goes first and takes
-            every event its matcher matches, so other routes stop receiving
-            them: if you need your own event routing, this app is not for you.
+            is what makes severities change. The route takes every event its
+            matcher matches, so routes below it stop receiving them. It is
+            placed among this app&apos;s other routes by the profile order
+            (Profiles tab).
           </>
         }
       >
@@ -243,36 +268,32 @@ export const RouteSection = ({
         </Flex>
       )}
 
-      <Flex gap={8}>
+      <Flex gap={12} alignItems="center" flexWrap="wrap">
         {!pending ? (
           <>
-            <Button
-              variant="accent"
-              color="primary"
-              disabled={
-                !routing ||
-                writing ||
-                !pipelineUpToDate ||
-                state?.state === "live"
-              }
-              onClick={() => setPending("enable")}
+            {/* Off / Live: the position is the route as read from the tenant, never a guess, and
+                a change goes through the confirm step below before anything is written. */}
+            <Switch
+              value={sw.live}
+              disabled={writing || !(sw.live ? sw.canTurnOff : sw.canTurnLive)}
+              onChange={(on: boolean) => setPending(on ? "enable" : "disable")}
+              aria-label="Route Off or Live"
             >
-              {state?.state === "outdated"
-                ? "Update route..."
-                : "Enable route..."}
-            </Button>
-            <Button
-              variant="emphasized"
-              disabled={
-                !routing ||
-                writing ||
-                state?.state === "absent" ||
-                state?.state === "disabled"
-              }
-              onClick={() => setPending("disable")}
-            >
-              Disable route...
-            </Button>
+              {routing === null ? "..." : sw.live ? "Live" : "Off"}
+            </Switch>
+            {(state?.state === "outdated" || state?.state === "shadowed") && (
+              <Button
+                variant="accent"
+                color="primary"
+                disabled={!routing || writing || !pipelineUpToDate}
+                onClick={() => setPending("enable")}
+              >
+                {state.state === "outdated"
+                  ? "Update route..."
+                  : "Move route up..."}
+              </Button>
+            )}
+            {sw.reason && <Paragraph>{sw.reason}</Paragraph>}
           </>
         ) : (
           <>

@@ -4,6 +4,8 @@ import {
   describeRouteStateFor,
   isLastAppRoute,
   planRoute,
+  planRouteOrder,
+  routeOrderDiffers,
   ROUTE_DESCRIPTION,
   RoutingEntry,
 } from "./routing";
@@ -254,5 +256,96 @@ describe("catch-all placement", () => {
       "after-app-routes",
     );
     expect(plan.warnings.join(" ")).not.toMatch(/will stop receiving/);
+  });
+});
+
+describe("placement by profile order", () => {
+  const order = ["a", "b", "c"];
+
+  test("a new route goes just before the next app route in the order, foreign routes keep their places", () => {
+    const current = [entry("a"), entry("foreign"), entry("c")];
+    const plan = planRoute(current, "b", "x", "enable", undefined, {
+      byOrder: order,
+    });
+    expect(plan.entries.map((e) => e.pipelineId)).toEqual([
+      "a",
+      "foreign",
+      "b",
+      "c",
+    ]);
+  });
+
+  test("the first profile in the order goes before the other app routes, the last goes after them", () => {
+    const withB = [entry("foreign"), entry("b")];
+    expect(
+      planRoute(withB, "a", "x", "enable", undefined, {
+        byOrder: order,
+      }).entries.map((e) => e.pipelineId),
+    ).toEqual(["foreign", "a", "b"]);
+    expect(
+      planRoute(withB, "c", "x", "enable", undefined, {
+        byOrder: order,
+      }).entries.map((e) => e.pipelineId),
+    ).toEqual(["foreign", "b", "c"]);
+  });
+
+  test("with no other app route it goes first, like before", () => {
+    const plan = planRoute([entry("foreign")], "b", "x", "enable", undefined, {
+      byOrder: order,
+    });
+    expect(plan.entries.map((e) => e.pipelineId)).toEqual(["b", "foreign"]);
+  });
+
+  test("an existing route is put where the order says, among the app's routes", () => {
+    const current = [entry("c"), entry("a")];
+    const plan = planRoute(current, "c", "x", "enable", undefined, {
+      byOrder: order,
+    });
+    expect(plan.entries.map((e) => e.pipelineId)).toEqual(["a", "c"]);
+  });
+});
+
+describe("routeOrderDiffers and planRouteOrder", () => {
+  const order = ["a", "b", "c"];
+
+  test("is false when the app routes follow the order, ignoring profiles with no route", () => {
+    expect(
+      routeOrderDiffers([entry("a"), entry("foreign"), entry("c")], order),
+    ).toBe(false);
+    expect(routeOrderDiffers([], order)).toBe(false);
+  });
+
+  test("is true when two app routes are swapped", () => {
+    expect(routeOrderDiffers([entry("b"), entry("a")], order)).toBe(true);
+  });
+
+  test("rewrites only the app's own slots; foreign routes never move", () => {
+    const current = [
+      entry("c"),
+      entry("foreign1"),
+      entry("a"),
+      entry("foreign2"),
+      entry("b"),
+    ];
+    const plan = planRouteOrder(current, order);
+    expect(plan.changed).toBe(true);
+    expect(plan.entries.map((e) => e.pipelineId)).toEqual([
+      "a",
+      "foreign1",
+      "b",
+      "foreign2",
+      "c",
+    ]);
+  });
+
+  test("keeps each entry's own settings and reports no change when already in order", () => {
+    const current = [entry("b", { enabled: false, matcher: "m" }), entry("a")];
+    const plan = planRouteOrder(current, order);
+    expect(plan.entries[1]).toMatchObject({
+      pipelineId: "b",
+      enabled: false,
+      matcher: "m",
+    });
+    expect(planRouteOrder(plan.entries, order).changed).toBe(false);
   });
 });

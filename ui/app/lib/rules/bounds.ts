@@ -19,7 +19,7 @@ export function parseBounds(stored: string | null): Bound[] {
   });
 }
 
-/** True when every slot is filled: the one case where a value below all bounds is Informational (5). */
+/** True when every slot is filled: the one case where a value below all bounds is Information (5). */
 export function allBoundsSet(bounds: Bound[]): boolean {
   return bounds.every((b) => b !== null);
 }
@@ -41,13 +41,13 @@ export function boundsProblem(stored: string | null): string | null {
 
 const NAMES = ["Critical", "Major", "Minor", "Warning"];
 
-/** "Critical >= 70", or "Critical >= 70, Major >= 50, Minor >= 20, Warning >= 10, else Informational". */
+/** "Critical >= 70", or "Critical >= 70, Major >= 50, Minor >= 20, Warning >= 10, else Information". */
 export function summarizeBounds(stored: string | null): string {
   const bounds = parseBounds(stored);
   const parts = bounds.flatMap((b, i) =>
     b === null ? [] : [`${NAMES[i]} >= ${b}`],
   );
   if (parts.length === 0) return "unconfigured";
-  if (allBoundsSet(bounds)) parts.push("else Informational");
+  if (allBoundsSet(bounds)) parts.push("else Information");
   return parts.join(", ");
 }

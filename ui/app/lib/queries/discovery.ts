@@ -1,4 +1,9 @@
-import type { DiscoveryWindow } from "../types/discovery";
+import type { DiscoveryWindow, QuickstartWindow } from "../types/discovery";
+import {
+  slotColumns,
+  uniqueColumns,
+  type RoleColumnDef,
+} from "./discoveryColumns";
 
 /**
  * The one combined discovery query the whole app is built around.
@@ -20,16 +25,33 @@ import type { DiscoveryWindow } from "../types/discovery";
  * silently never match events carrying the other. See docs/01-openpipeline-verified-facts.md
  * fact 4c and docs/10-phase0-results.md.
  */
-export function buildDiscoveryQuery(window: DiscoveryWindow = "2h"): string {
-  return `fetch dt.davis.events, from:-${window}
-| fieldsAdd bu    = coalesce(arrayFirst(primary_tags.bu), toString(primary_tags.bu)),
-            app   = coalesce(arrayFirst(primary_tags.landscape), toString(primary_tags.landscape)),
-            tier  = coalesce(arrayFirst(primary_tags.tier), toString(primary_tags.tier)),
-            stage = coalesce(arrayFirst(primary_tags.stage), toString(primary_tags.stage))
+export function buildDiscoveryQuery(
+  window: DiscoveryWindow | QuickstartWindow = "2h",
+  columns: readonly RoleColumnDef[] = defaultColumns(),
+  /** A DQL condition keeping only some events (the Quickstart's profile scope). It narrows the
+   * result, not the bytes scanned. */
+  filter: string | null = null,
+): string {
+  const cols = uniqueColumns(columns);
+  const width = Math.max(...cols.map((c) => c.column.length));
+  const adds = cols
+    .map(
+      ({ column, field }) =>
+        `${column.padEnd(width)} = coalesce(arrayFirst(${field}), toString(${field}))`,
+    )
+    .join(",\n            ");
+  const where = filter ? `\n| filter ${filter}` : "";
+  return `fetch dt.davis.events, from:-${window}${where}
+| fieldsAdd ${adds}
 | fieldsAdd event.severity = toString(event.severity),
             event.type = toString(event.type),
             detector = toString(dt.settings.object_id)
-| summarize c = count(), by:{event.name, bu, app, tier, stage, event.severity, event.type, detector}
+| summarize c = count(), by:{event.name, ${[...cols.map((c) => c.column), "event.severity", "event.type", "detector"].join(", ")}}
 | sort c desc
 | limit 2000`;
+}
+
+/** The original four fixed columns on their original fields (no registry). */
+function defaultColumns(): RoleColumnDef[] {
+  return slotColumns(null);
 }

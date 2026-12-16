@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { getCurrentUserDetails } from "@dynatrace-sdk/app-environment";
+import { useDql } from "@dynatrace-sdk/react-hooks";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
@@ -24,14 +25,24 @@ import {
   type QuickstartChoices,
   type QuickstartRow,
 } from "../../lib/rules/quickstart";
-import type { DiscoveryRow } from "../../lib/types/discovery";
+import {
+  QUICKSTART_WINDOWS,
+  type DiscoveryRow,
+  type QuickstartWindow,
+} from "../../lib/types/discovery";
+import { buildDiscoveryQuery } from "../../lib/queries/discovery";
+import { discoveryColumns } from "../../lib/queries/discoveryColumns";
+import { quickstartScope } from "../../lib/rules/quickstartScope";
+import {
+  useProfileId,
+  useSharedRegistry,
+} from "../../lib/config/ProfileContext";
 import type { RoleRegistry } from "../../lib/types/registry";
 import type { Rule } from "../../lib/types/rule";
 
 interface Props {
   rules: Rule[];
   registry: RoleRegistry;
-  discoveryRows: DiscoveryRow[];
   detectorName: (id: string) => string;
   /** False for a detector that no longer exists or cannot be read. */
   detectorKnown: (id: string) => boolean;
@@ -56,7 +67,6 @@ const KIND_LABEL = {
 export const QuickstartWizard = ({
   rules,
   registry,
-  discoveryRows,
   detectorName,
   detectorKnown,
   persist,
@@ -68,6 +78,43 @@ export const QuickstartWizard = ({
   const [includeSystem, setIncludeSystem] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The events this profile would take, read only when the user selects Run: the scan grows with
+  // the period and the matcher does not reduce it (about 100 GB for 30 days on a large tenant).
+  const { registry: shared } = useSharedRegistry();
+  const profileId = useProfileId();
+  const scope = useMemo(
+    () => (shared ? quickstartScope(shared, profileId) : null),
+    [shared, profileId],
+  );
+  const [period, setPeriod] = useState<QuickstartWindow>("7d");
+  const [ran, setRan] = useState<{
+    query: string;
+    period: QuickstartWindow;
+  } | null>(null);
+  const columns0 = useMemo(() => discoveryColumns(registry), [registry]);
+  const pendingQuery =
+    scope && scope.kind !== "no-matcher"
+      ? buildDiscoveryQuery(period, columns0, scope.filter)
+      : null;
+  const dql = useDql<DiscoveryRow>(
+    ran?.query ?? "fetch dt.davis.events | limit 0",
+    {
+      enabled: ran !== null,
+    },
+  );
+  const discoveryRows = useMemo(
+    () => (ran ? (dql.data?.records ?? []) : []),
+    [ran, dql.data],
+  );
+  const scannedBytes = dql.data?.metadata?.grail?.scannedBytes;
+  const run = () => {
+    if (!pendingQuery) return;
+    if (ran?.query === pendingQuery) void dql.refetch();
+    else setRan({ query: pendingQuery, period });
+  };
+  const periodLabel = (w: QuickstartWindow) =>
+    (QUICKSTART_WINDOWS.find((o) => o.value === w)?.label ?? w).toLowerCase();
 
   const rows = useMemo(
     () =>
@@ -282,10 +329,50 @@ export const QuickstartWizard = ({
         >
           <Flex flexDirection="column" gap={12}>
             <Paragraph>
-              The events and detectors seen in the last 2 hours. Pick a fixed
-              severity for the ones you care about; skipped ones are left alone.
-              You add exceptions and by-value rules afterwards.
+              The events and detectors this profile would have taken. Pick a
+              fixed severity for the ones you care about; skipped ones are left
+              alone. You add exceptions and by-value rules afterwards.
             </Paragraph>
+            <Flex gap={12} alignItems="flex-end" flexWrap="wrap">
+              <Flex flexDirection="column" gap={4}>
+                <Text textStyle="small">Period</Text>
+                <Select
+                  value={period}
+                  onChange={(v) => v && setPeriod(v)}
+                  disabled={dql.isLoading && ran !== null}
+                >
+                  <Select.Content>
+                    {QUICKSTART_WINDOWS.map((o) => (
+                      <Select.Option key={o.value} value={o.value}>
+                        {o.label}
+                      </Select.Option>
+                    ))}
+                  </Select.Content>
+                </Select>
+              </Flex>
+              <Button
+                variant={ran ? "default" : "accent"}
+                color="primary"
+                disabled={!pendingQuery || (dql.isLoading && ran !== null)}
+                onClick={run}
+              >
+                {dql.isLoading && ran !== null
+                  ? "Reading events..."
+                  : ran
+                    ? "Run again"
+                    : "Run"}
+              </Button>
+            </Flex>
+            <Text textStyle="small">
+              {scope?.kind === "matcher" &&
+                "Events matching this profile's matcher. "}
+              {scope?.kind === "everything" && "Every event in the tenant. "}
+              {scope?.kind === "catch-all" &&
+                "Events no other profile's matcher takes. "}
+              More than 7 days can be a lot of events: the query reads every
+              event in the period, so it takes longer and uses more of your
+              query budget.
+            </Text>
             <Flex gap={12} alignItems="center" flexWrap="wrap">
               <TextInput
                 value={query}
@@ -320,12 +407,29 @@ export const QuickstartWizard = ({
               </Switch>
               <Text>
                 {shown.length} of {rows.length} · {chosen} chosen
+                {ran && scannedBytes !== undefined
+                  ? ` · ${periodLabel(ran.period)}, ${(scannedBytes / 1e9).toFixed(1)} GB read`
+                  : ""}
               </Text>
             </Flex>
-            {rows.length === 0 ? (
+            {scope?.kind === "no-matcher" ? (
               <Notice tone="neutral">
-                No events were seen in the last 2 hours, so there is nothing to
-                start from. Close this and add a rule by typing the event name.
+                This profile has no matcher yet, so it takes no events. Set one
+                on the Profiles tab first.
+              </Notice>
+            ) : !ran ? (
+              <Text>Choose a period and select Run.</Text>
+            ) : dql.isError ? (
+              <Notice tone="critical" title="Could not read events">
+                {dql.error?.message ?? "The query failed."}
+              </Notice>
+            ) : dql.isLoading ? (
+              <Text>Reading events...</Text>
+            ) : rows.length === 0 ? (
+              <Notice tone="neutral">
+                No events for this profile in the {periodLabel(ran.period)}. Try
+                a longer period, or close this and add a rule by typing the
+                event name.
               </Notice>
             ) : (
               <Flex style={{ maxHeight: 420, overflowY: "auto" }}>

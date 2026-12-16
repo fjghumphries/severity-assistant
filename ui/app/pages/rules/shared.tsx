@@ -235,14 +235,19 @@ export function TargetPicker(props: {
           <Paragraph>Anomaly detector</Paragraph>
           <Select
             value={detectorId ?? undefined}
-            onChange={(v) => setDetectorId(v ?? null)}
+            onChange={(v) => {
+              // An empty list means "still loading" or "could not read": a change event then is not
+              // the user clearing the choice, and must not wipe a detector that was preselected.
+              if (v === undefined && detectors.length === 0) return;
+              setDetectorId(v ?? null);
+            }}
           >
             <Select.Trigger width="full" />
             <Select.Filter />
             <Select.Content width="trigger">
               {detectors.map((d) => (
                 <Select.Option key={d.objectId} value={d.objectId}>
-                  {d.name}
+                  {d.enabled === false ? `${d.name} (off)` : d.name}
                 </Select.Option>
               ))}
             </Select.Content>
@@ -710,7 +715,7 @@ export function ThresholdEditor(props: {
               Fill in only the severities you want: for example just Critical at
               70, and everything below 70 keeps the severity it would otherwise
               get. Values must get lower from Critical down to Warning. Fill in
-              all four to also give values below the lowest one Informational
+              all four to also give values below the lowest one Information
               (5).
             </Hint>
           </Flex>

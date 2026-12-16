@@ -109,6 +109,10 @@ export function useSaveRegistry() {
       maxConditionsPerRule: derivedMaxConditions(registry.roles),
       profiles: stored?.profiles ?? registry.profiles,
     };
+    // The profile order is edited on the Profiles screen, like the profiles themselves.
+    const storedOrder = stored ? stored.profileOrder : registry.profileOrder;
+    if (storedOrder === undefined) delete next.profileOrder;
+    else next.profileOrder = storedOrder;
     if (options.keepFirstProfile && stored) {
       next.routeMatcher = stored.routeMatcher;
       next.defaultSeverity = stored.defaultSeverity;
@@ -144,6 +148,8 @@ export interface ProfilesPatch {
   catchAllProfileId?: string | null;
   defaultProfileName?: string | null;
   defaultProfileRemoved?: boolean;
+  /** The order of the specific profiles; `null` clears it (back to the listing order). */
+  profileOrder?: string[] | null;
 }
 
 export function useSaveProfiles() {
@@ -170,6 +176,18 @@ export function useSaveProfiles() {
     if (patch.defaultProfileRemoved !== undefined) {
       if (patch.defaultProfileRemoved) next.defaultProfileRemoved = true;
       else delete next.defaultProfileRemoved;
+    }
+    if ("profileOrder" in patch) {
+      if (patch.profileOrder && patch.profileOrder.length > 0)
+        next.profileOrder = patch.profileOrder;
+      else delete next.profileOrder;
+    }
+    // Ids of profiles that are gone are dropped from the order, never left behind.
+    if (next.profileOrder) {
+      const known = new Set(listProfiles(next).map((p) => p.id));
+      const kept = next.profileOrder.filter((id) => known.has(id));
+      if (kept.length > 0) next.profileOrder = kept;
+      else delete next.profileOrder;
     }
     // A catch-all that is no longer a profile is dropped, never left pointing at nothing.
     if (

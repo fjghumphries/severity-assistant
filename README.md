@@ -91,7 +91,7 @@ how serious it is by business unit, application, environment and the measured va
 | **About 1,000 rules by event name, about 650 by detector** | Rules with a fixed severity share two lookup tables, capped at 100 KB per pipeline combined. Each rule takes its event name or detector id plus about 3 bytes, so shorter names fit more. The app warns from 80 KB and refuses to publish above 100 KB. |
 | **4 conditions per rule** | A rule or exception can test up to four labels. |
 | **Event names: exact, starts with, contains** | Patterns ignore case and need at least 3 characters. An exact name beats a pattern; between patterns the longer one wins. |
-| **Recent events only** | Quickstart, the rule editor and fill rates look at the last 2 hours; Validate at 24 hours by default. |
+| **Recent events only** | The rule editor and fill rates look at the last 2 hours; Validate at 24 hours by default. The Quickstart looks back 7 days by default (up to 30) at the events the profile's matcher takes, and only when you select Run. |
 
 Also worth knowing:
 
@@ -111,7 +111,7 @@ from Help. Then four steps:
 1. **Profiles.** A profile is an independent pipeline and route with its own rules and its own matcher for the
    events it takes. Add one when a team wants its own severities while everyone else is left alone. One profile
    can be the **catch-all**, taking every event no other profile takes; its route is always placed last.
-2. **Rules.** The **Quickstart** lists recent events and detectors so you can give each a severity in one pass.
+2. **Rules.** The **Quickstart** lists the events and detectors the profile would have taken (7 days by default) so you can give each a severity in one pass.
    A **rule** sets the severity of an event name (exact, starts with, or contains) or of an anomaly detector,
    fixed or read from a number in `event.description`. Ordered **exceptions** on labels override it; the last
    matching exception wins.

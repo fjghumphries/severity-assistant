@@ -5,6 +5,7 @@ import {
 } from "../types/registry";
 import { newProfile } from "./profiles";
 import { validateRegistry } from "./validateRegistry";
+import { firstRunRegistry } from "./firstRun";
 
 const base = (): RoleRegistry => ({ ...emptyRegistry(), routeMatcher: "true" });
 const messages = (r: RoleRegistry) => validateRegistry(r).map((i) => i.message);
@@ -104,5 +105,31 @@ describe("max conditions", () => {
         role(3, { cardinality: "multi" }),
       ]),
     ).toBe(1);
+  });
+});
+
+describe("validateRegistry labels", () => {
+  const base = firstRunRegistry();
+  it("lets a switched-off label have no field", () => {
+    const r = {
+      ...base,
+      roles: base.roles.map((x, i) =>
+        i === 0 ? { ...x, field: "", enabled: false } : x,
+      ),
+    };
+    expect(
+      validateRegistry(r).filter((i) => i.field.startsWith("roles")),
+    ).toEqual([]);
+  });
+  it("still needs a field and a name on a label that is switched on", () => {
+    const r = {
+      ...base,
+      roles: base.roles.map((x, i) =>
+        i === 0 ? { ...x, field: "", label: "" } : x,
+      ),
+    };
+    expect(
+      validateRegistry(r).filter((i) => i.field.startsWith("roles")).length,
+    ).toBe(2);
   });
 });

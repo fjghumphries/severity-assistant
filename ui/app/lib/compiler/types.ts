@@ -73,6 +73,10 @@ export interface CompileStats {
   /** Total bytes across every Default inline-lookup table -- the ~100 KB platform ceiling
    * (D2/D15/D16) applies here, not to processor count. */
   defaultLookupBytes: number;
+  /** Rules stored as lookup entries (event-name and detector rules with a fixed severity). */
+  lookupEntryCount: number;
+  /** The keys that take the most room in the lookup tables, longest first (at most 3). */
+  longestLookupKeys: { key: string; family: "EVT" | "DET"; chars: number }[];
 }
 
 export type CompileResult =

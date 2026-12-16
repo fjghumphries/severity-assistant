@@ -15,18 +15,27 @@ import { FilterBar } from "@dynatrace/strato-components/filters";
 import {
   Chip,
   HealthIndicator,
+  ProgressBar,
   ProgressCircle,
 } from "@dynatrace/strato-components/content";
 import { Modal } from "@dynatrace/strato-components/overlays";
 import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
-import { CriticalIcon, PlusIcon } from "@dynatrace/strato-icons";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CriticalIcon,
+  PlusIcon,
+} from "@dynatrace/strato-icons";
+import { stateClient } from "@dynatrace-sdk/client-state";
 
 import { useProfiles, useSharedRegistry } from "../lib/config/ProfileContext";
 import {
   catchAllId,
   DEFAULT_PROFILE_ID,
   DEFAULT_PROFILE_NAME,
+  effectiveRegistry,
   listProfiles,
+  MAX_PROFILES,
   removedProfileIds,
   rulesKeyFor,
 } from "../lib/config/profiles";
@@ -40,6 +49,21 @@ import {
 } from "../lib/config/stateEvents";
 import { useRuleCount } from "../lib/config/useRuleCount";
 import { useAllRules } from "../lib/config/useAllRules";
+import { profileBudget, type ProfileBudget } from "../lib/fleet/budget";
+import {
+  moveProfile,
+  orderedProfileIds,
+  ordinal,
+  routeOrderIds,
+} from "../lib/config/profileOrder";
+import {
+  describeOverlap,
+  findOverlaps,
+  singleValuedFieldsOf,
+} from "../lib/config/matcherOverlap";
+import { planDuplicate } from "../lib/config/duplicateProfile";
+import { DuplicateProfileDialog } from "./profiles/DuplicateProfileDialog";
+import { useCannotReadPipelines } from "../lib/config/SettingsAccess";
 import { usePendingProfiles } from "../lib/config/usePendingProfiles";
 import {
   filterProfiles,
@@ -69,6 +93,7 @@ import {
   readLivePipeline,
   readPipelineIndex,
   readRouting,
+  writeRouting,
 } from "../lib/deploy/pipelineApi";
 import {
   downloadBackup,
@@ -84,6 +109,8 @@ import { uninstallPipeline } from "../lib/deploy/uninstall";
 import {
   describeRouteStateFor,
   isLastAppRoute,
+  planRouteOrder,
+  routeOrderDiffers,
   type RoutingEntry,
 } from "../lib/deploy/routing";
 import type { Profile, RoleRegistry } from "../lib/types/registry";
@@ -95,9 +122,14 @@ import { NewProfileWizard } from "./profiles/NewProfileWizard";
 import { ProfileEditor } from "./profiles/ProfileEditor";
 import { AppTable } from "../components/AppTable";
 import { KpiCard } from "../components/KpiCard";
+import { BudgetCell } from "../components/BudgetCell";
+import { ProfileRouteSwitch } from "./profiles/ProfileRouteSwitch";
 import { QuickTabs } from "../components/QuickTabs";
 import { isException } from "../lib/types/rule";
 import { Notice } from "../components/Notice";
+
+/** From this many profiles the page warns that the tenant limit is near. */
+const NEAR_PROFILE_LIMIT = Math.floor(MAX_PROFILES * 0.9);
 
 type RouteState = "absent" | "disabled" | "shadowed" | "live" | "outdated";
 
@@ -127,6 +159,10 @@ interface FleetRow extends Row {
   status: ProfileStatusKey;
   ruleCount: number | null;
   ruleCountFailed: boolean;
+  /** Position among the profiles, 0-based: the order their routes should have. */
+  order: number;
+  /** How full the fuller platform budget is (lookup data or processors); null until read. */
+  budget: ProfileBudget | null;
   /** The catch-all's route has another app route below it (it must be last). */
   catchAllNotLast: boolean;
 }
@@ -136,6 +172,7 @@ const STATUS_TONE: Record<
   "neutral" | "success" | "warning" | "critical"
 > = {
   loading: "neutral",
+  "no-access": "warning",
   "not-deployed": "warning",
   deployed: "success",
   live: "success",
@@ -225,10 +262,10 @@ const RemoveDialog = ({
     >
       <Flex flexDirection="column" gap={12}>
         <Text>
-          This deletes now, and cannot be undone: its {ruleCount ?? "stored"}{" "}
-          rule{ruleCount === 1 ? "" : "s"}
-          {deployed ? ", and its pipeline and route in the tenant" : ""}.
-          Severities already written to events stay.
+          Permanently deletes its {ruleCount ?? "stored"} rule
+          {ruleCount === 1 ? "" : "s"}
+          {deployed ? ", pipeline and route" : ""}. Severities already written
+          stay.
         </Text>
         {!deployed && !checked && (
           <Text>
@@ -281,6 +318,14 @@ export const Profiles = () => {
   >("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [cleanupNote, setCleanupNote] = useState<string | null>(null);
+  // The order of the specific profiles as drafted (full list, catch-all excluded); undefined = unchanged.
+  const [orderDraft, setOrderDraft] = useState<string[] | undefined>(undefined);
+  const [duplicating, setDuplicating] = useState<string | null>(null);
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [applyState, setApplyState] = useState<"idle" | "writing" | "error">(
+    "idle",
+  );
+  const [applyError, setApplyError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>({
     pipelines: null,
     routing: null,
@@ -349,9 +394,17 @@ export const Profiles = () => {
     undefined,
   );
   const firstFields = firstDraft ?? savedFirst;
+  const savedSpecificOrder = useMemo(
+    () => orderedProfileIds(registry).filter((id) => id !== savedCatchAll),
+    [registry, savedCatchAll],
+  );
+  const orderDirty =
+    orderDraft !== undefined &&
+    JSON.stringify(orderDraft) !== JSON.stringify(savedSpecificOrder);
   const dirty =
     draft !== null &&
     (JSON.stringify(draft) !== JSON.stringify(stored) ||
+      orderDirty ||
       (firstDraft !== undefined &&
         JSON.stringify(firstDraft) !== JSON.stringify(savedFirst)) ||
       (catchAllDraft !== undefined && catchAllDraft !== savedCatchAll) ||
@@ -449,6 +502,69 @@ export const Profiles = () => {
     ];
   }, [registry, draft, stored, profileId, catchAll, defaultName, firstFields]);
 
+  // The profiles as drafted, with the drafted order and catch-all, for everything that depends on order.
+  const orderRegistry = useMemo(
+    () =>
+      registry
+        ? {
+            ...registry,
+            profiles: draft ?? [],
+            catchAllProfileId: catchAll ?? undefined,
+            profileOrder: orderDraft ?? registry.profileOrder,
+          }
+        : null,
+    [registry, draft, catchAll, orderDraft],
+  );
+  const orderIds = useMemo(
+    () => orderedProfileIds(orderRegistry),
+    [orderRegistry],
+  );
+  const moveRow = useCallback(
+    (id: string, delta: -1 | 1) => {
+      const next = moveProfile(orderRegistry, id, delta);
+      if (next) setOrderDraft(next);
+    },
+    [orderRegistry],
+  );
+
+  // Where two matchers may fit the same event the higher profile takes it; the catch-all overlaps
+  // everyone by design, so it is left out.
+  const overlaps = useMemo(
+    () =>
+      registry
+        ? findOverlaps(
+            orderIds
+              .filter((id) => id !== catchAll)
+              .flatMap((id) => {
+                const r = rows.find((x) => x.id === id);
+                return r ? [{ id, name: r.name, matcher: r.routeMatcher }] : [];
+              }),
+            singleValuedFieldsOf(registry.roles),
+          )
+        : [],
+    [registry, orderIds, catchAll, rows],
+  );
+  const overlapIds = useMemo(
+    () => new Set(overlaps.flatMap((f) => [f.earlier.id, f.later.id])),
+    [overlaps],
+  );
+
+  // The saved order against the live route list: shown, never applied silently.
+  const routeIds = useMemo(
+    () =>
+      registry && status.pipelines
+        ? routeOrderIds(registry, status.pipelines)
+        : null,
+    [registry, status.pipelines],
+  );
+  const routeOrderPlan = useMemo(
+    () =>
+      routeIds && status.routing && routeOrderDiffers(status.routing, routeIds)
+        ? planRouteOrder(status.routing, routeIds)
+        : null,
+    [routeIds, status.routing],
+  );
+
   const update = (id: string, patch: Partial<Profile>) => {
     setTouched((t) => new Set(t).add(id));
     setDraft((d) =>
@@ -458,10 +574,12 @@ export const Profiles = () => {
 
   const { data: allRules } = useAllRules(registry);
   const pendingProfiles = usePendingProfiles();
+  const cannotRead = useCannotReadPipelines();
   const [filters, setFilters] = useState<ProfileFilters>(NO_PROFILE_FILTERS);
 
   const statusKeyOf = useCallback(
     (row: Row): ProfileStatusKey => {
+      if (cannotRead) return "no-access";
       if (status.pipelines === null) return "loading";
       if (!status.pipelines.has(row.pipelineCustomId)) return "not-deployed";
       const route = routeStateOf(row.pipelineCustomId, savedMatcherOf(row));
@@ -480,27 +598,36 @@ export const Profiles = () => {
             ? "shadowed"
             : "not-routed";
     },
-    [status, routeStateOf, savedMatcherOf, pendingProfiles],
+    [status, routeStateOf, savedMatcherOf, pendingProfiles, cannotRead],
   );
 
   const fleetRows: FleetRow[] = useMemo(
     () =>
-      rows.map((r) => {
-        const read = allRules?.find((x) => x.profileId === r.id);
-        return {
-          ...r,
-          matcher: r.routeMatcher,
-          status: statusKeyOf(r),
-          ruleCount: read && !read.failed ? read.rules.length : null,
-          ruleCountFailed: read?.failed ?? false,
-          catchAllNotLast: (() => {
-            if (savedCatchAll !== r.id || !status.routing) return false;
-            const objectId = status.pipelines?.get(r.pipelineCustomId);
-            return objectId ? !isLastAppRoute(status.routing, objectId) : false;
-          })(),
-        };
-      }),
-    [rows, allRules, statusKeyOf, savedCatchAll, status],
+      rows
+        .map((r) => {
+          const read = allRules?.find((x) => x.profileId === r.id);
+          return {
+            ...r,
+            matcher: r.routeMatcher,
+            status: statusKeyOf(r),
+            ruleCount: read && !read.failed ? read.rules.length : null,
+            ruleCountFailed: read?.failed ?? false,
+            order: orderIds.indexOf(r.id),
+            budget:
+              registry && read && !read.failed
+                ? profileBudget(read.rules, effectiveRegistry(registry, r.id))
+                : null,
+            catchAllNotLast: (() => {
+              if (savedCatchAll !== r.id || !status.routing) return false;
+              const objectId = status.pipelines?.get(r.pipelineCustomId);
+              return objectId
+                ? !isLastAppRoute(status.routing, objectId)
+                : false;
+            })(),
+          };
+        })
+        .sort((a, b) => a.order - b.order),
+    [rows, allRules, registry, orderIds, statusKeyOf, savedCatchAll, status],
   );
 
   const [tab, setTab] = useState<ProfileTab>("all");
@@ -528,6 +655,52 @@ export const Profiles = () => {
 
   const columns: DataTableColumnDef<FleetRow>[] = useMemo(
     () => [
+      {
+        id: "order",
+        width: "content",
+        header: "Order",
+        accessor: (row: FleetRow) => row.order,
+        cell: ({ rowData }: { rowData: FleetRow }) => (
+          <Flex alignItems="center" gap={4} style={{ whiteSpace: "nowrap" }}>
+            <span style={{ minWidth: 44 }}>
+              <Text>
+                {rowData.catchAll ? "Last" : ordinal(rowData.order + 1)}
+              </Text>
+            </span>
+            {!rowData.catchAll && (
+              <>
+                <Button
+                  size="condensed"
+                  aria-label={`Move ${rowData.name || "profile"} up`}
+                  disabled={moveProfile(orderRegistry, rowData.id, -1) === null}
+                  onClick={() => moveRow(rowData.id, -1)}
+                >
+                  <Button.Prefix>
+                    <ArrowUpIcon />
+                  </Button.Prefix>
+                </Button>
+                <Button
+                  size="condensed"
+                  aria-label={`Move ${rowData.name || "profile"} down`}
+                  disabled={moveProfile(orderRegistry, rowData.id, 1) === null}
+                  onClick={() => moveRow(rowData.id, 1)}
+                >
+                  <Button.Prefix>
+                    <ArrowDownIcon />
+                  </Button.Prefix>
+                </Button>
+              </>
+            )}
+            {overlapIds.has(rowData.id) && (
+              <span title="Its matcher may fit events another profile also matches. See the note above the table.">
+                <Chip color="warning" size="condensed">
+                  Overlaps
+                </Chip>
+              </span>
+            )}
+          </Flex>
+        ),
+      },
       {
         id: "name",
         header: "Profile",
@@ -586,6 +759,16 @@ export const Profiles = () => {
         ),
       },
       {
+        id: "room",
+        width: "content",
+        header: "Room used",
+        accessor: (row: FleetRow) =>
+          row.budget?.kind === "used" ? row.budget.percent : -1,
+        cell: ({ rowData }: { rowData: FleetRow }) => (
+          <BudgetCell budget={rowData.budget} />
+        ),
+      },
+      {
         id: "status",
         header: "Status",
         accessor: (row: FleetRow) => PROFILE_STATUS_LABEL[row.status],
@@ -599,6 +782,37 @@ export const Profiles = () => {
               </Chip>
             </Flex>
           ),
+      },
+      {
+        id: "route",
+        width: "content",
+        header: "Route",
+        accessor: (row: FleetRow) => row.status === "live",
+        cell: ({ rowData }: { rowData: FleetRow }) => (
+          <ProfileRouteSwitch
+            profileName={rowData.name}
+            pipelineObjectId={
+              status.pipelines?.get(rowData.pipelineCustomId) ?? null
+            }
+            matcher={savedMatcherOf(rowData)}
+            routeDescription={
+              registry
+                ? effectiveRegistry(registry, rowData.id).routeDescription
+                : undefined
+            }
+            catchAll={savedCatchAll === rowData.id}
+            route={routeStateOf(
+              rowData.pipelineCustomId,
+              savedMatcherOf(rowData),
+            )}
+            upToDate={!pendingProfiles.has(rowData.id)}
+            pipelines={status.pipelines}
+            onChanged={() => {
+              void loadStatus();
+              refreshFlowStatus();
+            }}
+          />
+        ),
       },
       {
         id: "issue",
@@ -620,6 +834,7 @@ export const Profiles = () => {
       },
       {
         id: "actions",
+        width: "content",
         header: "",
         accessor: (row: FleetRow) => row.id,
         cell: ({ rowData }: { rowData: FleetRow }) => (
@@ -640,6 +855,23 @@ export const Profiles = () => {
             </Button>
             <span
               title={
+                rowData.unsaved
+                  ? "Save the profile first: only saved rules can be copied"
+                  : rows.length >= MAX_PROFILES
+                    ? `A tenant is limited to ${MAX_PROFILES} profiles`
+                    : undefined
+              }
+            >
+              <Button
+                variant="emphasized"
+                disabled={rowData.unsaved || rows.length >= MAX_PROFILES}
+                onClick={() => setDuplicating(rowData.id)}
+              >
+                Duplicate...
+              </Button>
+            </span>
+            <span
+              title={
                 onlyOneProfile
                   ? "It is the only profile: create another before removing it"
                   : undefined
@@ -658,7 +890,24 @@ export const Profiles = () => {
         ),
       },
     ],
-    [navigate, setProfileId, matcherLabels, onlyOneProfile],
+    [
+      navigate,
+      setProfileId,
+      matcherLabels,
+      onlyOneProfile,
+      orderRegistry,
+      moveRow,
+      overlapIds,
+      rows.length,
+      status.pipelines,
+      savedMatcherOf,
+      routeStateOf,
+      registry,
+      savedCatchAll,
+      pendingProfiles,
+      loadStatus,
+      refreshFlowStatus,
+    ],
   );
 
   if (isLoading || draft === null || !registry) {
@@ -687,6 +936,73 @@ export const Profiles = () => {
     setDraft(next);
     await refetch();
     setProfileId(p.id);
+    void loadStatus();
+    refreshFlowStatus();
+  };
+
+  /** Writes the saved profile order into the live route list: only the app's own slots change. */
+  const applyRouteOrder = async () => {
+    if (!registry) return;
+    setApplyState("writing");
+    setApplyError(null);
+    try {
+      // Read fresh: routing is one object for the whole tenant and anyone may have changed it.
+      const [live, pipelines] = await Promise.all([
+        readRouting(),
+        readPipelineIndex(),
+      ]);
+      const plan = planRouteOrder(
+        live.value.routingEntries,
+        routeOrderIds(registry, pipelines),
+      );
+      if (plan.changed) await writeRouting(live, plan.entries);
+      setApplyOpen(false);
+      setApplyState("idle");
+      void loadStatus();
+      refreshFlowStatus();
+    } catch (e) {
+      setApplyState("error");
+      setApplyError(describeWriteError(e));
+    }
+  };
+
+  /** Copies a saved profile: a new profile with the source's rules, under a new name and matcher. */
+  const duplicateNow = async (
+    sourceId: string,
+    name: string,
+    matcher: string,
+  ) => {
+    if (!registry) return;
+    const all = await readAllRulesChecked({ ...registry, profiles: stored });
+    const read = all.find((x) => x.profileId === sourceId);
+    if (!read || read.failed)
+      throw new Error("Its rules could not be read, so nothing was copied.");
+    const { profile, rules } = planDuplicate(
+      { ...registry, profiles: draft },
+      sourceId,
+      name,
+      matcher,
+      read.rules,
+    );
+    const next = [...draft, profile];
+    await saveProfiles(next, {});
+    setDraft(next);
+    await refetch();
+    const key = rulesKeyFor(profile.id);
+    try {
+      await stateClient.setAppState({
+        key,
+        body: { value: JSON.stringify(rules) },
+      });
+      notifyStateChanged(key);
+      setCleanupNote(
+        `Duplicated "${read.profileName}" as "${profile.name}": ${rules.length} rule${rules.length === 1 ? "" : "s"} copied. It is not deployed and has no route yet.`,
+      );
+    } catch {
+      setCleanupNote(
+        `"${profile.name}" was created, but its rules could not be copied. Add them on Rules, or remove it and duplicate again.`,
+      );
+    }
     void loadStatus();
     refreshFlowStatus();
   };
@@ -785,12 +1101,14 @@ export const Profiles = () => {
     if (defaultNameDraft !== undefined)
       patch.defaultProfileName = defaultNameDraft.trim();
     if (firstDraft !== undefined) patch.firstProfile = firstDraft;
+    if (orderDraft !== undefined) patch.profileOrder = orderDraft;
     saveProfiles(draft, patch)
       .then(() => refetch())
       .then(() => {
         setCatchAllDraft(undefined);
         setDefaultNameDraft(undefined);
         setFirstDraft(undefined);
+        setOrderDraft(undefined);
       })
       .then(async () => {
         const results = await Promise.allSettled(
@@ -822,6 +1140,7 @@ export const Profiles = () => {
   const editingProfile = draft.find((p) => p.id === editing) ?? null;
   const removingProfile = rows.find((r) => r.id === removing) ?? null;
   const editingRow = rows.find((r) => r.id === editing) ?? null;
+  const duplicatingRow = rows.find((r) => r.id === duplicating) ?? null;
 
   return (
     <Flex flexDirection="column" padding={24} gap={16}>
@@ -857,10 +1176,44 @@ export const Profiles = () => {
         }
       />
 
-      <Flex justifyContent="flex-end">
+      {rows.length >= NEAR_PROFILE_LIMIT && (
+        <Notice
+          tone="warning"
+          title={`You are close to the limit of ${MAX_PROFILES} profiles`}
+        >
+          You have {rows.length} of {MAX_PROFILES}.{" "}
+          {rows.length >= MAX_PROFILES
+            ? "New profiles are switched off until you remove one."
+            : "Every profile is its own pipeline and route, so remove profiles you no longer use, or fold near-identical ones into one profile with exceptions."}
+        </Notice>
+      )}
+
+      <Flex justifyContent="flex-end" alignItems="center" gap={12}>
+        <div style={{ width: 320 }}>
+          <ProgressBar
+            value={Math.min(rows.length, MAX_PROFILES)}
+            min={0}
+            max={MAX_PROFILES}
+            color={
+              rows.length >= MAX_PROFILES
+                ? "critical"
+                : rows.length >= NEAR_PROFILE_LIMIT
+                  ? "warning"
+                  : "primary"
+            }
+            aria-label={`${rows.length} of ${MAX_PROFILES} profiles`}
+            aria-valuetext={`${rows.length} of ${MAX_PROFILES} profiles`}
+          >
+            <ProgressBar.Label>Profiles used</ProgressBar.Label>
+            <ProgressBar.Value>
+              {rows.length} of {MAX_PROFILES}
+            </ProgressBar.Value>
+          </ProgressBar>
+        </div>
         <Button
           variant="accent"
           color="primary"
+          disabled={rows.length >= MAX_PROFILES}
           onClick={() => setWizardOpen(true)}
         >
           <Button.Prefix>
@@ -900,6 +1253,57 @@ export const Profiles = () => {
           tone={kpis.empty > 0 ? "warn" : "neutral"}
         />
       </Flex>
+
+      {overlaps.length > 0 && (
+        <Notice
+          tone={
+            overlaps.some((f) => f.kind === "shadowed") ? "warning" : "neutral"
+          }
+          title={`${overlaps.length} pair${overlaps.length === 1 ? "" : "s"} of profiles may take the same events`}
+        >
+          <Flex flexDirection="column" gap={4}>
+            <Text>
+              Routing is first match wins, so where two matchers fit the same
+              event, the profile higher in the order takes it. Use the arrows in
+              the Order column to change who wins.
+            </Text>
+            {overlaps.slice(0, 5).map((f) => (
+              <Text key={`${f.earlier.id}>${f.later.id}`}>
+                {describeOverlap(f)}
+              </Text>
+            ))}
+            {overlaps.length > 5 && (
+              <Text>and {overlaps.length - 5} more.</Text>
+            )}
+          </Flex>
+        </Notice>
+      )}
+
+      {routeOrderPlan && (
+        <Notice
+          tone="warning"
+          title="Route order differs from profile order"
+          action={
+            <Button
+              variant="emphasized"
+              disabled={orderDirty}
+              onClick={() => {
+                setApplyError(null);
+                setApplyState("idle");
+                setApplyOpen(true);
+              }}
+            >
+              Apply order...
+            </Button>
+          }
+        >
+          The routes in OpenPipeline are not in the order shown here, so a
+          profile lower in the table may be taking events from one above it.{" "}
+          {orderDirty
+            ? "Save the new order first, then apply it."
+            : "Applying moves only this app's routes, into the places they already occupy. Other routes stay where they are."}
+        </Notice>
+      )}
 
       <QuickTabs
         value={tab}
@@ -1000,6 +1404,7 @@ export const Profiles = () => {
           setCatchAllDraft(undefined);
           setDefaultNameDraft(undefined);
           setFirstDraft(undefined);
+          setOrderDraft(undefined);
         }}
       />
 
@@ -1101,6 +1506,61 @@ export const Profiles = () => {
           onClose={() => setWizardOpen(false)}
         />
       )}
+
+      {duplicatingRow && (
+        <DuplicateProfileDialog
+          key={duplicatingRow.id}
+          registry={{ ...registry, profiles: draft }}
+          source={{
+            name: duplicatingRow.name,
+            matcher: duplicatingRow.routeMatcher,
+          }}
+          onDuplicate={(name, matcher) =>
+            duplicateNow(duplicatingRow.id, name, matcher)
+          }
+          onClose={() => setDuplicating(null)}
+        />
+      )}
+
+      <Modal
+        title="Apply the profile order to the routes"
+        show={applyOpen}
+        size="medium"
+        onDismiss={() => setApplyOpen(false)}
+        footer={
+          <Flex alignItems="center" gap={12}>
+            <Button
+              variant="accent"
+              color="primary"
+              disabled={applyState === "writing" || !routeOrderPlan}
+              onClick={() => void applyRouteOrder()}
+            >
+              {applyState === "writing" ? "Writing..." : "Apply order"}
+            </Button>
+            <Button variant="emphasized" onClick={() => setApplyOpen(false)}>
+              Cancel
+            </Button>
+          </Flex>
+        }
+      >
+        <Flex flexDirection="column" gap={12}>
+          <Text>
+            Only this app&apos;s routes move. Others stay where they are. Order
+            after applying:
+          </Text>
+          <ol style={{ margin: 0, paddingLeft: 20 }}>
+            {(routeOrderPlan?.entries ?? []).map((e) => (
+              <li key={e.pipelineId}>
+                <Text>
+                  {e.description}
+                  {e.enabled ? "" : " (disabled)"}
+                </Text>
+              </li>
+            ))}
+          </ol>
+          {applyState === "error" && applyError && <Text>{applyError}</Text>}
+        </Flex>
+      </Modal>
 
       <RemoveDialog
         key={removingProfile?.id ?? "none"}

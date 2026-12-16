@@ -2,62 +2,95 @@ import React from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import { Text } from "@dynatrace/strato-components/typography";
-import { Chip } from "@dynatrace/strato-components/content";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 
 import { allBoundsSet, parseBounds } from "../lib/rules/bounds";
 
-type Tone = "neutral" | "primary" | "success" | "warning" | "critical";
-
-/** 1 is the most severe. The colour carries the meaning, so a table of severities is scannable
- * without reading every cell. */
-const SEVERITY: Record<string, { label: string; tone: Tone }> = {
-  "1": { label: "1 Critical", tone: "critical" },
-  "2": { label: "2 Major", tone: "critical" },
-  "3": { label: "3 Minor", tone: "warning" },
-  "4": { label: "4 Warning", tone: "primary" },
-  "5": { label: "5 Informational", tone: "neutral" },
+/** 1 is the most severe. */
+const SEVERITY: Record<string, { label: string }> = {
+  "1": { label: "1 Critical" },
+  "2": { label: "2 Major" },
+  "3": { label: "3 Minor" },
+  "4": { label: "4 Warning" },
+  "5": { label: "5 Information" },
 };
 
-/** The filled diamond the Problems app shows beside a severity, one colour per level (dark red for
- * Critical, lighter reds below it, then amber and blue). Colour never stands alone: the name and
- * number always come with it. */
-const SEVERITY_COLOR: Record<string, string> = {
-  "1": `color-mix(in srgb, ${Colors.Text.Critical.Default} 60%, black)`,
-  "2": Colors.Text.Critical.Default,
-  "3": `color-mix(in srgb, ${Colors.Text.Critical.Default} 70%, white)`,
-  "4": Colors.Text.Warning.Default,
-  "5": Colors.Text.Primary.Default,
+/** One hue per level, running from hot to cool: red for Critical, orange for Major, yellow for
+ * Minor, blue for Warning and grey for Information. Only Critical is red, so a list is not a wall
+ * of red. Colour never stands alone: the name and number always come with it. */
+export const SEVERITY_COLOR: Record<string, string> = {
+  "1": Colors.Text.Critical.Default,
+  "2": "#e8730c",
+  "3": "#f2b705",
+  "4": Colors.Text.Primary.Default,
+  "5": Colors.Text.Neutral.Subdued,
 };
 
-export const SeverityMark = ({ severity }: { severity: string }) => (
+export const SeverityMark = ({
+  severity,
+  color,
+}: {
+  severity: string;
+  color?: string;
+}) => (
   <span
     aria-hidden="true"
     style={{
       display: "inline-block",
       flex: "none",
-      width: 9,
-      height: 9,
+      width: 10,
+      height: 10,
       transform: "rotate(45deg)",
-      background: SEVERITY_COLOR[severity] ?? Colors.Text.Neutral.Default,
+      background:
+        color ?? SEVERITY_COLOR[severity] ?? Colors.Text.Neutral.Default,
     }}
   />
 );
 
+/** A severity as a pill: bold text on a background tinted with the level's own colour; every level uses the same recipe. */
+const SeverityPill = ({
+  severity,
+  children,
+}: {
+  severity: string;
+  children: React.ReactNode;
+}) => {
+  const color = SEVERITY_COLOR[severity] ?? Colors.Text.Neutral.Default;
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "2px 8px",
+        borderRadius: 4,
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+        color: Colors.Text.Neutral.Default,
+        background: `color-mix(in srgb, ${color} 16%, transparent)`,
+        border: `1px solid color-mix(in srgb, ${color} 45%, transparent)`,
+      }}
+    >
+      <SeverityMark severity={severity} />
+      {children}
+    </span>
+  );
+};
+
 /** The level names alone, without the number. */
-const SEVERITY_NAME: Record<string, string> = {
+export const SEVERITY_NAME: Record<string, string> = {
   "1": "Critical",
   "2": "Major",
   "3": "Minor",
   "4": "Warning",
-  "5": "Informational",
+  "5": "Information",
 };
 
 export const severityText = (severity: string | null | undefined): string =>
   severity ? (SEVERITY[severity]?.label ?? `Severity ${severity}`) : "Not set";
 
 /**
- * One severity, as a coloured chip. `null`/absent renders as a quiet "Not set" rather than a
+ * One severity, as a pill. `null`/absent renders as a quiet "Not set" rather than a
  * dash, so an event that carries no severity is not mistaken for a misconfigured rule.
  */
 export const SeverityBadge = ({
@@ -68,12 +101,7 @@ export const SeverityBadge = ({
   if (!severity) return <Text>Not set</Text>;
   const known = SEVERITY[severity];
   return (
-    <Chip color={known?.tone ?? "neutral"} size="condensed">
-      <Flex alignItems="center" gap={6}>
-        <SeverityMark severity={severity} />
-        {known?.label ?? severity}
-      </Flex>
-    </Chip>
+    <SeverityPill severity={severity}>{known?.label ?? severity}</SeverityPill>
   );
 };
 
@@ -89,12 +117,7 @@ export const SeverityValueChip = ({
   title?: string;
 }) => (
   <span title={title}>
-    <Chip color={SEVERITY[severity]?.tone ?? "neutral"} size="condensed">
-      <Flex alignItems="center" gap={6}>
-        <SeverityMark severity={severity} />
-        {children}
-      </Flex>
-    </Chip>
+    <SeverityPill severity={severity}>{children}</SeverityPill>
   </span>
 );
 

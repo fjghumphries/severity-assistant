@@ -3,6 +3,37 @@
 Newest first. Release notes with the downloads are on the
 [Releases page](https://github.com/fjghumphries/severity-assistant/releases).
 
+### 0.3.3 (2026-12-16)
+
+**Added**
+- **Quickstart looks at this profile's own history.** It reads only the events the profile's matcher takes (for the catch-all: the events no other profile's matcher takes), over a period you choose: 7 days by default, up to 30. Nothing is read until you select Run, with a note that a longer period reads more events.
+- **Visual refresh (branch `visual-refresh`, tag `pre-visual-refresh` marks the state before).** The All profiles banner carries a five-diamond severity motif (the same shape the Problems app uses); cards that need attention get a coloured left edge, cards that don't get a plain neutral one; the Edit button in the All rules table is lighter; the profile list shows each profile's rule count.
+- **Room in this profile.** The Pipeline screen shows how full the two platform budgets are: the 100 KB of lookup data shared by fixed-severity rules (with the rule count, the average size and roughly how many more fit) and the 1,000 processors. From 60% of the lookup budget it names the longest event names and detector ids, since those decide how many rules fit, and suggests a Starts with rule or a detector rule. The Profiles table has a "Room used" column with the fuller of the two budgets per profile. The Help page now explains how many rules fit.
+
+- **Order your profiles.** The Profiles table has an Order column with up and down arrows. The route list follows it: a new route goes in its place, and "Apply order..." fixes the order of existing routes by moving only this app's routes into the places they already hold. A notice flags a route order that differs from the profile order.
+- **Overlap warnings.** Profiles shows which pairs of matchers may take the same events and which profile wins, and says when a profile gets nothing because a higher one takes everything it matches.
+- **Duplicate a profile.** Copies a profile's rules, exceptions, fallback severity and security context under a new name and a new matcher. The copy is not deployed and has no route until you publish and enable it.
+- **Off / Live switch.** The Pipeline route card and a new Route column on Profiles show whether a profile's route is Live or Off. Flipping it asks first, shows the resulting route order and warnings, and the switch only moves when the tenant says it moved.
+- **Warning for a detector that is switched off.** Rules on an anomaly detector that is off are flagged on Rules (chip and notice), in the editor and before publishing.
+- **Warning for a live route with no rules.** The Pipeline screen and the Profiles "Main issue" column say a route is live but the profile has no rules.
+- **Discovery and coverage include labels you added yourself,** not only the four built-in ones.
+
+**Changed**
+- **Severity pills use one hue per level, hot to cool,** instead of shades of red: Critical stays red, Major is orange, Minor is yellow, Warning is blue, Information is grey. Only Critical is still red, so a list of rules is not a wall of red; every pill uses the same tint/border recipe so the levels stay visually consistent.
+- **Severity names follow the Problems app.** Level 5 is called Information (it was Informational).
+- **Remove and reset lists profiles in a table** with a name filter and paging (10 per page), so it stays usable with many profiles.
+- **Profiles shows the tenant limit.** A warning on the Profiles screen says a Dynatrace tenant is limited to 100 profiles and how many you have; **New profile** is switched off at 100.
+- **Setup explains itself and lets you shape your labels.** The Welcome step now says what Setup is for (labels and your first profile), what a label is, that nothing in the tenant changes until you publish and turn the route on, and that all of it can be changed later, including deleting the profile you create. The Labels step can rename, remove and add labels, as Settings already could.
+- **Shorter confirmation dialogs.** Turning a route off or on, deleting rules or a profile, resetting the app and uninstalling now say what happens in a sentence or two instead of a step-by-step list.
+- **The Quickstart button stands out** on Rules, so it reads as the recommended way to start a profile's rules rather than one option among three.
+
+**Fixed**
+- **Help and README said Warning and Information never show as problem severities.** They do: alert events at severity 4 or 5 open problems (tested on a sprint tenant). Only events of the Warning *type* open nothing on their own.
+- **"+ Exception" on a detector row could open on Event name.** The row's target is now fixed while the dialog is open, and "Add exception" at the top starts on the type you used last.
+- **Discovery read the four built-in labels from fixed fields even after you remapped them in Settings.** It now follows the mapping.
+- **Setup would not save when a label was switched off.** The step says "leave a field empty to switch a label off", but saving refused any label without a field. Only labels that are switched on now need a field and a name.
+- **A user without permission saw "Not deployed" for pipelines others had deployed.** The Settings API answers a missing read grant with an empty list, and the app took that as "nothing deployed" (then offered to create it, and the write failed with "Schema validation failed"). The app now asks the platform what the user may do with the pipeline and routing settings. Without read access, Profiles, the profile list and the top status say **No access**, and Pipeline explains what is missing instead of guessing. With read but not write access, Pipeline shows the real state with a note and its publish, route, restore and uninstall actions switched off.
+
 ### 0.3.2 (2026-12-02)
 
 **Fixed**

@@ -10,10 +10,10 @@ import { isException, Rule } from "../types/rule";
 import type { ValidationIssue } from "../config/validateRule";
 import { Processor } from "./types";
 
-const MAX_PROCESSORS = 1000;
-const WARN_PROCESSORS = 800;
-const MAX_LOOKUP_BYTES = 100_000;
-const WARN_LOOKUP_BYTES = 80_000;
+export const MAX_PROCESSORS = 1000;
+export const WARN_PROCESSORS = 800;
+export const MAX_LOOKUP_BYTES = 100_000;
+export const WARN_LOOKUP_BYTES = 80_000;
 const MAX_MATCHER_CHARS = 4096;
 const MAX_SCRIPT_CHARS = 8192;
 const MAX_DESCRIPTION_CHARS = 512;

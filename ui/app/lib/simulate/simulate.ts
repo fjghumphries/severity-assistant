@@ -17,14 +17,12 @@
  */
 
 import { eventNameMatches } from "../rules/eventNameMatch";
-import { KNOWN_FIELD_TO_COLUMN } from "../queries/derive";
+import {
+  columnOfRole,
+  slotColumns,
+  type RoleColumnDef,
+} from "../queries/discoveryColumns";
 
-const ROLE_TO_COLUMN: Record<string, RoleColumn> = {
-  business_unit: "bu",
-  application: "app",
-  tier: "tier",
-  stage: "stage",
-};
 import type { DiscoveryRow, RoleColumn } from "../types/discovery";
 import type { RoleRegistry } from "../types/registry";
 import {
@@ -73,6 +71,7 @@ interface EvaluableRule {
 function evaluable(
   rules: Rule[],
   registry: RoleRegistry,
+  columns: readonly RoleColumnDef[],
 ): { ok: EvaluableRule[]; skipped: SkippedRule[] } {
   const ok: EvaluableRule[] = [];
   const skipped: SkippedRule[] = [];
@@ -95,12 +94,9 @@ function evaluable(
     let blocked: string | null = null;
     for (const c of getConditions(rule)) {
       if (c.role === null) continue;
-      const def = registry.roles.find((r) => r.role === c.role);
-      // Rows built from the Events query are keyed by role (its columns follow the registry's
-      // fields); the field map is the fallback for discovery rows, whose fields are fixed.
-      const column = def
-        ? (ROLE_TO_COLUMN[def.role] ?? KNOWN_FIELD_TO_COLUMN[def.field])
-        : undefined;
+      // A label is evaluable only when the rows carry a column for it; an absent column would
+      // read as "(not set)" and match the wrong events.
+      const column = columnOfRole(columns, c.role);
       if (!column) {
         blocked = `role "${c.role}" maps to a field the discovery query doesn't probe`;
         break;
@@ -132,9 +128,11 @@ export function simulate(
   rows: DiscoveryRow[],
   allRules: Rule[],
   registry: RoleRegistry,
+  /** Which column answers for which label; the rows' own columns. Default: the four fixed ones. */
+  columns: readonly RoleColumnDef[] = slotColumns(registry),
 ): SimulationResult {
   const active = allRules.filter((r) => r.enabled);
-  const { ok, skipped } = evaluable(active, registry);
+  const { ok, skipped } = evaluable(active, registry, columns);
 
   const defaults = ok.filter((e) => !isException(e.rule));
   const exceptions = ok

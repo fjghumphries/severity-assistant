@@ -27,13 +27,13 @@ describe("threshold bounds", () => {
     expect(boundsProblem("5,4,3,2,1")).not.toBeNull();
   });
 
-  it("only treats a full set as giving Informational below the lowest", () => {
+  it("only treats a full set as giving Information below the lowest", () => {
     expect(allBoundsSet(parseBounds("50,20,10,5"))).toBe(true);
     expect(allBoundsSet(parseBounds("70,,,"))).toBe(false);
   });
 
   it("summarises for display", () => {
     expect(summarizeBounds("70,,,")).toBe("Critical >= 70");
-    expect(summarizeBounds("50,20,10,5")).toContain("else Informational");
+    expect(summarizeBounds("50,20,10,5")).toContain("else Information");
   });
 });

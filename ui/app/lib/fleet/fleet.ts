@@ -12,6 +12,7 @@ import { getConditions, isException, type Rule } from "../types/rule";
 
 export type ProfileStatusKey =
   | "loading"
+  | "no-access"
   | "not-deployed"
   | "deployed"
   | "live"
@@ -22,6 +23,7 @@ export type ProfileStatusKey =
 
 export const PROFILE_STATUS_LABEL: Record<ProfileStatusKey, string> = {
   loading: "Checking...",
+  "no-access": "No access",
   "not-deployed": "Not deployed",
   deployed: "Deployed",
   live: "Live",
@@ -300,6 +302,7 @@ export function needsAttention(
 ): boolean {
   if (r.catchAllNotLast) return true;
   if (r.status === "not-deployed" && r.ruleCount === 0) return false;
+  if (r.status === "live" && r.ruleCount === 0) return true;
   return ATTENTION.includes(r.status);
 }
 
@@ -367,6 +370,11 @@ export function profileIssue(
 ): { text: string; tone: IssueTone } | null {
   if (matcherBreadth(r.matcher) === "unset")
     return { text: "Route matcher is not set", tone: "critical" };
+  if (r.status === "no-access")
+    return {
+      text: "Your user cannot read the pipelines, so the state is unknown",
+      tone: "warning",
+    };
   if (r.status === "shadowed")
     return {
       text: "Another route above it takes its events",
@@ -387,6 +395,13 @@ export function profileIssue(
   if (r.status === "outdated")
     return {
       text: "Route is out of date: update it on Pipeline",
+      tone: "warning",
+    };
+  // A live route with nothing to apply: the profile takes events and changes none of them (the
+  // fallback, if one is set, is all it writes).
+  if (r.status === "live" && r.ruleCount === 0)
+    return {
+      text: "Route is live but there are no rules: it takes events and only applies the fallback",
       tone: "warning",
     };
   if (r.ruleCount === 0) return { text: "No rules yet", tone: "neutral" };
@@ -425,4 +440,13 @@ export function ruleTabCounts(rows: RuleRow[]): Record<RuleTab, number> {
   return Object.fromEntries(
     tabs.map((t) => [t, rows.filter((r) => inRuleTab(r, t)).length]),
   ) as Record<RuleTab, number>;
+}
+
+/** Rows whose name contains the text, ignoring case and surrounding spaces; everything when empty. */
+export function filterByProfileName<T extends { name: string }>(
+  rows: T[],
+  query: string,
+): T[] {
+  const q = query.trim().toLowerCase();
+  return q === "" ? rows : rows.filter((r) => r.name.toLowerCase().includes(q));
 }
