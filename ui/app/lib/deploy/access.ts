@@ -1,3 +1,5 @@
+import { errorText } from "../errorText";
+import { PIPELINES_SCHEMA_ID, ROUTING_SCHEMA_ID } from "./pipelineApi";
 import {
   settingsObjectsClient,
   type EffectivePermission,
@@ -21,8 +23,8 @@ export interface SettingsAccess {
   routingWrite: Access;
 }
 
-const PIPELINES = "builtin:openpipeline.davis.events.pipelines";
-const ROUTING = "builtin:openpipeline.davis.events.routing";
+const PIPELINES = PIPELINES_SCHEMA_ID;
+const ROUTING = ROUTING_SCHEMA_ID;
 const READ = "settings:objects:read";
 const WRITE = "settings:objects:write";
 
@@ -67,7 +69,7 @@ export function interpretAccess(list: EffectivePermission[]): SettingsAccess {
 
 /** True when the failure says the user has no settings access at all (HTTP 403). */
 export function isForbidden(e: unknown): boolean {
-  const message = e instanceof Error ? e.message : String(e);
+  const message = errorText(e);
   return /\b403\b|forbidden|not allowed|no access/i.test(message);
 }
 

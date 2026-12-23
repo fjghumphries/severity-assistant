@@ -5,6 +5,8 @@
  * parentheses; anything it cannot read returns null so the caller shows the raw matcher instead.
  */
 
+import { isAllEvents } from "./matcherPresets";
+
 export interface FieldLabels {
   /** Tenant field (e.g. "primary_tags.bu") -> the label the app calls it (e.g. "Business Unit"). */
   [field: string]: string;
@@ -71,7 +73,7 @@ export function describeMatcher(
 ): string | null {
   const text = matcher.trim();
   if (text === "") return null;
-  if (text === "true") return "Every event";
+  if (isAllEvents(text)) return "Every event";
   const toks = tokenize(text);
   if (!toks) return null;
   let pos = 0;

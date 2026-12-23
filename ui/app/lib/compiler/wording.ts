@@ -4,12 +4,15 @@
  * strips the prefix to get a fallback title for a rule that no longer exists.
  */
 
-import { DefaultSeverity, RoleRegistry } from "../types/registry";
+import { DefaultSeverity, RoleRegistry, roleLabel } from "../types/registry";
 import { getConditions, Rule } from "../types/rule";
 import { allBoundsSet, parseBounds } from "../rules/bounds";
+import { APP_NAME } from "./names";
+import { MAX_DESCRIPTION_CHARS } from "./validate";
 
-export const DESCRIPTION_PREFIX = "Severity Assistant: ";
-const MAX_CHARS = 500; // validate.ts rejects descriptions over 512
+export const DESCRIPTION_PREFIX = `${APP_NAME}: `;
+// Headroom under the platform limit that validate.ts enforces.
+const MAX_CHARS = MAX_DESCRIPTION_CHARS - 12;
 
 const clip = (s: string): string =>
   s.length > MAX_CHARS ? `${s.slice(0, MAX_CHARS - 3)}...` : s;
@@ -17,14 +20,23 @@ const clip = (s: string): string =>
 export const withPrefix = (text: string): string =>
   clip(`${DESCRIPTION_PREFIX}${text}`);
 
+/** How a rule's event name is compared, as a verb phrase; null for an exact match (each caller words
+ * that case its own way). */
+export function matchPhrase(rule: Rule): "contains" | "starts with" | null {
+  return rule.event_name_match === "contains"
+    ? "contains"
+    : rule.event_name_match === "startsWith"
+      ? "starts with"
+      : null;
+}
+
 /** "events named "Foo"", "events whose name contains "Foo"", or the detector the rule is keyed on. */
 export function describeTarget(rule: Rule): string {
   if (rule.event_name !== null) {
-    return rule.event_name_match === "contains"
-      ? `events whose name contains "${rule.event_name}"`
-      : rule.event_name_match === "startsWith"
-        ? `events whose name starts with "${rule.event_name}"`
-        : `events named "${rule.event_name}"`;
+    const phrase = matchPhrase(rule);
+    return phrase
+      ? `events whose name ${phrase} "${rule.event_name}"`
+      : `events named "${rule.event_name}"`;
   }
   if (rule.detector_id !== null) {
     return `events from the anomaly detector in rule "${rule.name}"`;
@@ -37,8 +49,7 @@ export function describeWhen(rule: Rule, registry: RoleRegistry): string {
   const parts = getConditions(rule)
     .filter((c) => c.role !== null)
     .map((c) => {
-      const label =
-        registry.roles.find((r) => r.role === c.role)?.label ?? c.role;
+      const label = roleLabel(registry, c.role);
       return (c.value ?? "") === ""
         ? `${label} is not set`
         : `${label} = ${c.value}`;

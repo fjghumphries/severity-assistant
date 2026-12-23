@@ -2,7 +2,7 @@
 
 ## Development
 
-Requires Node.js 24 and the Dynatrace App Toolkit. `app.config.json` holds a placeholder tenant URL: pass a
+Requires Node.js 24 (what CI uses; the toolkit also supports Node 26 and recommends it, untested here) and the Dynatrace App Toolkit. `app.config.json` holds a placeholder tenant URL: pass a
 **non-production** tenant with `--environment-url` (below), or edit `environmentUrl` locally and do not
 commit it.
 

@@ -13,6 +13,7 @@
 
 import { analyzersClient } from "@dynatrace-sdk/client-davis-analyzers";
 
+import { dqlStringLiteral } from "../compiler/keys";
 import type { DiscoveryWindow } from "../types/discovery";
 
 export const PATTERN_ANALYZER = "dt.statistics.clustering.LogPatternExtractor";
@@ -79,37 +80,23 @@ export function toThresholdPatterns(
   patternExpression: string,
 ): { pattern: string; label: string; approximated: boolean }[] {
   const tokens = tokenize(patternExpression);
-  const labelled = (i: number): string | null => {
-    const prev = tokens[i - 1];
-    if (!prev || prev.kind !== "literal") return null;
-    const label = labelBefore(prev.text);
-    return label.trim() === "" ? null : label;
-  };
-  const out: { pattern: string; label: string; approximated: boolean }[] = [];
-  tokens.forEach((t, i) => {
-    if (t.kind !== "capture" || !NUMERIC.has(t.type)) return;
-    const label = labelled(i);
-    if (label === null) return;
-    out.push({
-      pattern: `DATA? '${label}'INT:sa_v`,
-      label,
-      approximated: false,
+  const offered = (
+    wanted: (captureType: string) => boolean,
+    approximated: boolean,
+  ): { pattern: string; label: string; approximated: boolean }[] =>
+    tokens.flatMap((t, i) => {
+      if (t.kind !== "capture" || !wanted(t.type)) return [];
+      const prev = tokens[i - 1];
+      if (!prev || prev.kind !== "literal") return [];
+      const label = labelBefore(prev.text);
+      if (label.trim() === "") return [];
+      return [{ pattern: `DATA? '${label}'INT:sa_v`, label, approximated }];
     });
-  });
-  if (out.length > 0) return out;
+  const numeric = offered((type) => NUMERIC.has(type), false);
+  if (numeric.length > 0) return numeric;
   // No capture is typed as a number (the extractor often reports "50%" or "70.17" as plain text):
   // offer every captured value that has a label as a flagged guess, and let the user pick.
-  tokens.forEach((t, i) => {
-    if (t.kind !== "capture") return;
-    const label = labelled(i);
-    if (label === null) return;
-    out.push({
-      pattern: `DATA? '${label}'INT:sa_v`,
-      label,
-      approximated: true,
-    });
-  });
-  return out;
+  return offered(() => true, true);
 }
 
 /** The number a label is followed by in a sample description, and the text around it. */
@@ -141,7 +128,7 @@ export function buildPatternQuery(
   eventName?: string | null,
 ): string {
   const nameFilter = eventName?.trim()
-    ? ` and event.name == ${JSON.stringify(eventName.trim())}`
+    ? ` and event.name == ${dqlStringLiteral(eventName.trim())}`
     : "";
   return `fetch dt.davis.events, from:-${window}
 | filter isNotNull(event.description)${nameFilter}

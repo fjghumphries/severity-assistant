@@ -1,3 +1,4 @@
+import { errorText } from "../lib/errorText";
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -13,15 +14,18 @@ import { Button } from "@dynatrace/strato-components/buttons";
 
 import { MatcherField } from "../components/MatcherField";
 import { firstRunRegistry, needsSetup } from "../lib/config/firstRun";
-import { SAFE_DEFAULT_MATCHER } from "../lib/config/matcherPresets";
+import {
+  labelMatcher,
+  SAFE_DEFAULT_MATCHER,
+} from "../lib/config/matcherPresets";
 import { DEFAULT_PROFILE_ID } from "../lib/config/profiles";
 import { matcherProblems } from "../lib/compiler/syntax";
 import { useRegistry, useSaveRegistry } from "../lib/config/useRegistry";
 import { validateRegistry } from "../lib/config/validateRegistry";
-import { isProbeableField } from "../lib/queries/fillRate";
+import { isProbeableField } from "../lib/queries/dqlFields";
 import { useFillRates } from "../lib/queries/useFillRates";
 import { newCustomRole } from "../lib/config/customRole";
-import type { RoleRegistry } from "../lib/types/registry";
+import { mappedRoles, type RoleRegistry } from "../lib/types/registry";
 
 import { StepRow } from "../components/StepRow";
 import { LabelsExplainer } from "../components/LabelsExplainer";
@@ -29,8 +33,6 @@ import { LabelsExplainer } from "../components/LabelsExplainer";
 const STEPS = ["Welcome", "Labels", "Your first profile", "Done"] as const;
 
 type TakeMode = "label" | "custom" | "catchall";
-
-const quote = (v: string) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 
 /** `matchesValue(primary_tags.bu, "trading")` -> its field and value, else null. */
 function parseLabelMatcher(
@@ -79,9 +81,7 @@ export const Setup = () => {
   const fill = useFillRates(draft?.roles.map((r) => r.field) ?? []);
   const issues = useMemo(() => (draft ? validateRegistry(draft) : []), [draft]);
 
-  const labelRoles = (draft?.roles ?? []).filter(
-    (x) => x.enabled && x.cardinality === "single" && x.field.trim() !== "",
-  );
+  const labelRoles = mappedRoles(draft?.roles ?? []);
   const parsedMatcher = draft ? parseLabelMatcher(draft.routeMatcher) : null;
   const parsedRole = parsedMatcher
     ? labelRoles.find((x) => x.field === parsedMatcher.field)
@@ -98,8 +98,6 @@ export const Setup = () => {
   const roleOf =
     labelRoles.find((x) => x.role === roleDraft) ?? parsedRole ?? labelRoles[0];
   const value = valueDraft ?? parsedMatcher?.value ?? "";
-  const labelMatcher = (field: string, v: string) =>
-    `matchesValue(${field}, "${quote(v.trim())}")`;
   const matcherNow = draft?.routeMatcher.trim() ?? "";
   const firstProfileOk =
     (draft?.defaultProfileName ?? "").trim() !== "" &&
@@ -130,7 +128,7 @@ export const Setup = () => {
       await save(draft);
       setStep((s) => s + 1);
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText(e));
     } finally {
       setSaving(false);
     }

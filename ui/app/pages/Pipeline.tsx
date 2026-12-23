@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { errorText } from "../lib/errorText";
+import React, { useEffect, useMemo, useState } from "react";
 
 import { Divider, Flex } from "@dynatrace/strato-components/layouts";
 import { useNavigate } from "react-router-dom";
 import {
-  Heading,
   Paragraph,
   Strong,
   Text,
@@ -21,18 +21,17 @@ import {
   useEffectiveRegistry,
   useProfiles,
 } from "../lib/config/ProfileContext";
-import { buildDeployPlan, LivePipeline } from "../lib/deploy/plan";
-import { downloadBackup, makeBackup } from "../lib/backup/backupFile";
-import {
-  describeWriteError,
-  PIPELINES_SCHEMA_ID,
-  readLivePipeline,
-  writePipeline,
-} from "../lib/deploy/pipelineApi";
+import { buildDeployPlan, isInSync } from "../lib/deploy/plan";
+import { downloadPipelineBackup } from "../lib/backup/liveBackup";
+import { writePipeline } from "../lib/deploy/pipelineApi";
 import { PageHeader } from "../components/PageHeader";
 import { useFlowStatus } from "../lib/config/FlowStatus";
-import type { StepState } from "../components/steps";
+import { StatusLine, type StatusMessage } from "../components/StatusLine";
 import { DeployPanel } from "./pipeline/DeployPanel";
+import { PipelineShell } from "./pipeline/PipelineShell";
+import { deployStatus, routeStatus } from "./pipeline/stepStatus";
+import { useLivePipeline } from "./pipeline/useLivePipeline";
+import { WriteGuard } from "./pipeline/WriteGuard";
 import { KpiTiles } from "./pipeline/KpiTiles";
 import { BudgetMeter } from "./pipeline/BudgetMeter";
 import { PlanDetailsContent } from "./pipeline/PlanDetails";
@@ -42,7 +41,7 @@ import { RouteSection } from "./pipeline/RouteSection";
 import type { RouteStateName } from "../lib/deploy/routing";
 import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import { summarizePlan } from "../lib/deploy/describe";
-import { useDetectorNameLookup } from "./rules/shared";
+import { useDetectorNameLookup } from "../lib/queries/useDetectorNameLookup";
 import {
   disabledDetectorRules,
   staleDetectorRules,
@@ -52,11 +51,6 @@ import { Notice } from "../components/Notice";
 import { useSettingsAccess } from "../lib/config/SettingsAccess";
 import { accessProblem } from "../lib/deploy/access";
 import { StepRow } from "../components/StepRow";
-
-type LiveState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "ready"; live: LivePipeline | null };
 
 /**
  * Pipeline tab (Phase 4, docs/04 "Write protocol"): compile the current rules, read what is
@@ -87,7 +81,6 @@ export const Pipeline = () => {
   const problem = accessLoaded ? accessProblem(access) : null;
   const cannotRead = problem?.kind === "read";
   const cannotWrite = problem?.kind === "write";
-  const [liveState, setLiveState] = useState<LiveState>({ status: "loading" });
   const [confirming, setConfirming] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [backupFirst, setBackupFirst] = useState(false);
@@ -95,33 +88,15 @@ export const Pipeline = () => {
   const [routeState, setRouteState] = useState<RouteStateName | null>(null);
   // An outdated route is live too: it still takes events, just by its previous matcher.
   const routeIsOn = routeState === "live" || routeState === "outdated";
-  const [deployMessage, setDeployMessage] = useState<{
-    ok: boolean;
-    text: string;
-  } | null>(null);
+  const [deployMessage, setDeployMessage] = useState<StatusMessage | null>(
+    null,
+  );
 
-  const customId = registry?.pipelineCustomId;
-
-  const loadLive = useCallback(async () => {
-    // Wait until we know what the user may do, and never read what we may not read: an empty list
-    // would be shown as "not deployed".
-    if (!customId || !accessLoaded || cannotRead) return;
-    setLiveState((prev) =>
-      prev.status === "ready" ? prev : { status: "loading" },
-    );
-    try {
-      setLiveState({ status: "ready", live: await readLivePipeline(customId) });
-    } catch (e) {
-      setLiveState({
-        status: "error",
-        message: e instanceof Error ? e.message : String(e),
-      });
-    }
-  }, [customId, accessLoaded, cannotRead]);
-
-  useEffect(() => {
-    void loadLive();
-  }, [loadLive]);
+  // Wait until we know what the user may do, and never read what we may not read.
+  const { liveState, loadLive } = useLivePipeline(
+    registry?.pipelineCustomId,
+    accessLoaded && !cannotRead,
+  );
 
   const compiled = useMemo(
     () => (registry ? compile(rules, registry) : null),
@@ -177,15 +152,13 @@ export const Pipeline = () => {
     setDeployMessage(null);
     try {
       if (backupFirst && liveState.live) {
-        downloadBackup(
-          makeBackup("pipeline", PIPELINES_SCHEMA_ID, liveState.live),
-        );
+        downloadPipelineBackup(liveState.live);
       }
       await writePipeline(plan, liveState.live);
       setDeployMessage({ ok: true, text: "" });
     } catch (e) {
       // A version conflict lands here: do not retry blindly -- re-read, re-diff, ask (docs/04).
-      const msg = describeWriteError(e);
+      const msg = errorText(e);
       setDeployMessage({
         ok: false,
         text: `Write failed (if this is a version conflict, someone changed the pipeline since it was read -- review the refreshed diff): ${msg}`,
@@ -200,44 +173,40 @@ export const Pipeline = () => {
 
   if (rulesLoading || registryLoading || liveState.status === "loading") {
     return (
-      <Flex flexDirection="column" padding={24} gap={16}>
-        <Heading level={2}>Pipeline</Heading>
+      <PipelineShell>
         <Flex alignItems="center" gap={8}>
           <ProgressCircle />
           <Paragraph>
             Loading rules, registry and the live pipeline...
           </Paragraph>
         </Flex>
-      </Flex>
+      </PipelineShell>
     );
   }
 
   if (rulesError || registryError || !registry || !compiled) {
     return (
-      <Flex flexDirection="column" padding={24} gap={16}>
-        <Heading level={2}>Pipeline</Heading>
+      <PipelineShell>
         <Notice tone="critical">
           {rulesErrorMsg ?? "Failed to load rules or the role registry."}
         </Notice>
-      </Flex>
+      </PipelineShell>
     );
   }
 
   if (cannotRead && problem) {
     return (
-      <Flex flexDirection="column" padding={24} gap={16}>
-        <Heading level={2}>Pipeline</Heading>
+      <PipelineShell>
         <Notice tone="warning" title="You cannot see what is deployed">
           {problem.text}
         </Notice>
-      </Flex>
+      </PipelineShell>
     );
   }
 
   if (liveState.status === "error") {
     return (
-      <Flex flexDirection="column" padding={24} gap={16}>
-        <Heading level={2}>Pipeline</Heading>
+      <PipelineShell>
         <Flex alignItems="center" gap={8}>
           <CriticalIcon />
           <Paragraph>
@@ -247,34 +216,12 @@ export const Pipeline = () => {
             Retry
           </Button>
         </Flex>
-      </Flex>
+      </PipelineShell>
     );
   }
 
   const activeRules = rules.filter((r) => r.enabled).length;
-  const upToDate = plan?.noChange === true || plan?.wordingOnly === true;
-  const deployStatus: StepState = !compiled.ok
-    ? { label: "Blocked by rule errors", tone: "critical" }
-    : !liveState.live
-      ? { label: "Not created yet", tone: "warning" }
-      : upToDate
-        ? {
-            label: plan?.wordingOnly
-              ? "Up to date (wording differs)"
-              : "Up to date",
-            tone: "success",
-          }
-        : { label: "Changes pending", tone: "warning" };
-  const routeStatus: StepState =
-    routeState === "live"
-      ? { label: "Live", tone: "success" }
-      : routeState === "outdated"
-        ? { label: "Route out of date", tone: "warning" }
-        : routeState === "shadowed"
-          ? { label: "Shadowed", tone: "critical" }
-          : routeState === "disabled"
-            ? { label: "Disabled", tone: "neutral" }
-            : { label: "Not routed", tone: "neutral" };
+  const upToDate = isInSync(plan);
 
   return (
     <Flex flexDirection="column" padding={24} gap={16}>
@@ -352,15 +299,12 @@ export const Pipeline = () => {
       {compiled.ok && <BudgetMeter stats={compiled.stats} />}
 
       {/* The three things to do, in the order you do them. The step that needs you is open. */}
-      <fieldset
-        disabled={cannotWrite}
-        style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-      >
+      <WriteGuard disabled={cannotWrite}>
         <Flex flexDirection="column" gap={16}>
           <StepRow
             n={1}
             title="Publish the pipeline"
-            status={deployStatus}
+            status={deployStatus(compiled.ok, liveState.live !== null, plan)}
             alwaysOpen
           >
             {compiled.ok && plan && summary ? (
@@ -388,13 +332,7 @@ export const Pipeline = () => {
                     deployMessage?.ok && liveState.live
                       ? () => {
                           if (liveState.live)
-                            downloadBackup(
-                              makeBackup(
-                                "pipeline",
-                                PIPELINES_SCHEMA_ID,
-                                liveState.live,
-                              ),
-                            );
+                            downloadPipelineBackup(liveState.live);
                         }
                       : undefined
                   }
@@ -410,7 +348,7 @@ export const Pipeline = () => {
           <StepRow
             n={2}
             title="Send events to it (route)"
-            status={routeStatus}
+            status={routeStatus(routeState)}
             blockedReason={
               liveState.live ? undefined : "Publish the pipeline first"
             }
@@ -451,14 +389,11 @@ export const Pipeline = () => {
             </Flex>
           </StepRow>
         </Flex>
-      </fieldset>
+      </WriteGuard>
 
       {/* Used rarely, so out of the way: the steps above are the act, this is the safety net. */}
       <Divider />
-      <fieldset
-        disabled={cannotWrite}
-        style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-      >
+      <WriteGuard disabled={cannotWrite}>
         <Accordion>
           <Accordion.Section id="backup">
             <Accordion.SectionLabel>Backup / Restore</Accordion.SectionLabel>
@@ -506,13 +441,10 @@ export const Pipeline = () => {
             </Accordion.Section>
           )}
         </Accordion>
-      </fieldset>
+      </WriteGuard>
 
       {shownMessage && !(compiled.ok && plan) && (
-        <Flex alignItems="center" gap={8}>
-          {!shownMessage.ok && <CriticalIcon />}
-          <Paragraph>{shownMessage.text}</Paragraph>
-        </Flex>
+        <StatusLine message={shownMessage} />
       )}
     </Flex>
   );

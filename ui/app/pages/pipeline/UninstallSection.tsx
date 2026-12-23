@@ -1,29 +1,26 @@
+import { errorText } from "../../lib/errorText";
 import React, { useState } from "react";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
-import {
-  Heading,
-  Paragraph,
-  Strong,
-  Text,
-} from "@dynatrace/strato-components/typography";
+import { Heading, Strong, Text } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Checkbox } from "@dynatrace/strato-components/forms";
 import { Modal } from "@dynatrace/strato-components/overlays";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 
-import { downloadBackup, makeBackup } from "../../lib/backup/backupFile";
+import {
+  downloadPipelineBackup,
+  downloadRoutingBackup,
+} from "../../lib/backup/liveBackup";
 import {
   deletePipeline,
-  describeWriteError,
-  PIPELINES_SCHEMA_ID,
   readLivePipeline,
   readRouting,
-  ROUTING_SCHEMA_ID,
   writeRouting,
 } from "../../lib/deploy/pipelineApi";
 import { planRemoveRoute } from "../../lib/deploy/routing";
 import { Intro } from "../../components/HelpTip";
+import { StatusLine, type StatusMessage } from "../../components/StatusLine";
 
 interface Props {
   /** The profile being uninstalled; only its own route and pipeline are touched. */
@@ -52,9 +49,7 @@ export const UninstallSection = ({
   const [backupPipeline, setBackupPipeline] = useState(false);
   const [backupRouting, setBackupRouting] = useState(false);
   const [working, setWorking] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<StatusMessage | null>(null);
 
   const uninstall = async () => {
     setWorking(true);
@@ -69,10 +64,8 @@ export const UninstallSection = ({
       const removal = fresh
         ? planRemoveRoute(routing.value.routingEntries, fresh.objectId)
         : { entries: routing.value.routingEntries, hadRoute: false };
-      if (backupRouting)
-        downloadBackup(makeBackup("routing", ROUTING_SCHEMA_ID, routing));
-      if (backupPipeline && fresh)
-        downloadBackup(makeBackup("pipeline", PIPELINES_SCHEMA_ID, fresh));
+      if (backupRouting) downloadRoutingBackup(routing);
+      if (backupPipeline && fresh) downloadPipelineBackup(fresh);
 
       if (removal.hadRoute) {
         step = "removing the route";
@@ -89,7 +82,7 @@ export const UninstallSection = ({
     } catch (e) {
       setMessage({
         ok: false,
-        text: `Uninstall stopped while ${step}: ${describeWriteError(e)}. Nothing after that step ran; refresh to see the current state.`,
+        text: `Uninstall stopped while ${step}: ${errorText(e)}. Nothing after that step ran; refresh to see the current state.`,
       });
       onDone();
     } finally {
@@ -126,12 +119,7 @@ export const UninstallSection = ({
             Nothing to uninstall: this profile has no pipeline in the tenant.
           </Text>
         )}
-        {message && (
-          <Flex alignItems="center" gap={8}>
-            {!message.ok && <CriticalIcon />}
-            <Paragraph>{message.text}</Paragraph>
-          </Flex>
-        )}
+        {message && <StatusLine message={message} />}
       </Flex>
 
       <Modal

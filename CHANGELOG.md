@@ -3,6 +3,17 @@
 Newest first. Release notes with the downloads are on the
 [Releases page](https://github.com/fjghumphries/severity-assistant/releases).
 
+### 0.3.4 (2026-12-23)
+
+**Fixed**
+- **Impact simulation compared label values case-sensitively.** The pipeline matches them ignoring case, so a rule on "Payments" counted events tagged "payments" as not matching in the simulation and in Explain. Both now match as the pipeline does.
+- **Large tenants: lists were cut at the first page.** Reading pipelines, routes and anomaly detectors now follows the platform's paging, so a tenant with more than one page of them no longer shows items missing.
+
+**Changed**
+- **Tidier internals, no change in what the app does.** One shared source for processor names, severity levels and error text; one read of rules and tenant state shared by the screens; the Profiles, Results, Help and Pipeline screens split into smaller parts; dead code removed. The generated pipeline is identical to 0.3.3 (checked on six rule sets).
+- **Built with Dynatrace App Toolkit 1.24.0** (was 1.17.0).
+- **Documentation corrected:** the contributor and agent guides no longer describe the starter template (removed scripts, a sample page structure), and the Node.js note says which versions the toolkit supports.
+
 ### 0.3.3 (2026-12-16)
 
 **Added**

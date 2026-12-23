@@ -7,8 +7,15 @@
 
 import type { Rule } from "../types/rule";
 import { getConditions } from "../types/rule";
+import {
+  APP_NAME,
+  processorId,
+  processorIdPrefix,
+  TEMP,
+} from "../compiler/names";
+import { matchPhrase } from "../compiler/wording";
 import { summarizeBounds } from "../rules/bounds";
-import type { RoleRegistry } from "../types/registry";
+import { roleLabel, type RoleRegistry } from "../types/registry";
 import type { DeployPlan, LivePipeline, LiveProcessor } from "./plan";
 import { canonical, isOwned, PIPELINE_STAGES } from "./plan";
 
@@ -46,31 +53,40 @@ export interface ChangeSummary {
 const sev = (s: string | undefined) =>
   s === undefined ? "not set" : `severity ${s}`;
 
+/** A sub-object of an opaque live processor (`dql`, `inlineLookup`), which may be absent. */
+const part = <T>(p: LiveProcessor, key: string): T | undefined =>
+  p[key] as T | undefined;
+
 const script = (p: LiveProcessor): string =>
-  (p.dql as { script?: string } | undefined)?.script ?? "";
+  part<{ script?: string }>(p, "dql")?.script ?? "";
 const matcher = (p: LiveProcessor): string =>
   typeof p.matcher === "string" ? p.matcher : "";
 const description = (p: LiveProcessor): string =>
   typeof p.description === "string" ? p.description : "";
 
-const EXCEPTION_PREFIX = /^sevassist_exception_/;
-const THRESHOLD_PREFIX = "sevassist_threshold_";
-const LOOKUP_PREFIX = "sevassist_default_by_";
+const EXCEPTION_PREFIX = processorIdPrefix.exception;
+const THRESHOLD_PREFIX = processorIdPrefix.threshold;
+const LOOKUP_PREFIX = processorIdPrefix.defaultBy;
 
 /** Name as written into the processor description, used when the rule itself is not at hand
  * (e.g. a rule that was deleted and so only exists in the live pipeline). */
 const nameOf = (p: LiveProcessor): string =>
   description(p)
-    .replace(/^Severity Assistant:? ?/, "")
+    .replace(new RegExp(`^${APP_NAME}:? ?`), "")
     // Old wording ("exception #0: Foo", "threshold default - Foo") and new ("exception #0 - set ...").
     .replace(/^(exception #\d+[:-] ?|threshold default - ?)/, "");
 
 /** The rule identity behind an exception processor id: stable across reordering. */
 const exceptionKey = (p: LiveProcessor): string =>
-  p.id.replace(EXCEPTION_PREFIX, "");
+  p.id.startsWith(EXCEPTION_PREFIX)
+    ? p.id.slice(EXCEPTION_PREFIX.length)
+    : p.id;
 
+const EXCEPTION_SEVERITY = new RegExp(
+  `${TEMP.exception.replace(/\./g, "\\.")} = "(\\d)"`,
+);
 const exceptionSeverity = (p: LiveProcessor): string | undefined =>
-  /dt\.temp\.sev_exception = "(\d)"/.exec(script(p))?.[1];
+  EXCEPTION_SEVERITY.exec(script(p))?.[1];
 
 const isThresholdScript = (p: LiveProcessor): boolean =>
   script(p).startsWith("parse ");
@@ -83,11 +99,13 @@ function lookupTable(
   const out = new Map<string, { family: Family; severity: string }>();
   for (const p of processors) {
     if (!p.id.startsWith(LOOKUP_PREFIX)) continue;
-    const family: Family = p.id.startsWith(`${LOOKUP_PREFIX}detector`)
+    const family: Family = p.id.startsWith(processorId.defaultBy("detector"))
       ? "detector"
       : "event";
-    const raw = (p.inlineLookup as { inlineLookupTable?: string } | undefined)
-      ?.inlineLookupTable;
+    const raw = part<{ inlineLookupTable?: string }>(
+      p,
+      "inlineLookup",
+    )?.inlineLookupTable;
     if (!raw) continue;
     try {
       for (const [keys, severity] of JSON.parse(raw) as [string[], string][]) {
@@ -118,14 +136,11 @@ export function describeConditions(rule: Rule, ctx: SummaryContext): string {
       `Detector ${ctx.detectorName(rule.detector_id) ?? rule.detector_id}`,
     );
   else if (rule.event_name) {
-    parts.push(
-      `Event ${rule.event_name_match === "contains" ? "contains" : rule.event_name_match === "startsWith" ? "starts with" : "is"} "${rule.event_name}"`,
-    );
+    parts.push(`Event ${matchPhrase(rule) ?? "is"} "${rule.event_name}"`);
   } else parts.push("Any event");
   for (const c of getConditions(rule)) {
     if (!c.role) continue;
-    const label =
-      ctx.registry.roles.find((r) => r.role === c.role)?.label ?? c.role;
+    const label = roleLabel(ctx.registry, c.role);
     parts.push(c.value ? `${label} = ${c.value}` : `${label} not set`);
   }
   return parts.join(", ");
@@ -212,7 +227,7 @@ export function summarizePlan(
 
   // Exceptions: pair by rule identity so a reorder reads as "moved", not remove + add.
   const exceptions: ChangeItem[] = [];
-  const isExc = (p: LiveProcessor) => EXCEPTION_PREFIX.test(p.id);
+  const isExc = (p: LiveProcessor) => p.id.startsWith(EXCEPTION_PREFIX);
   const bx = new Map(before.filter(isExc).map((p) => [exceptionKey(p), p]));
   const ax = new Map(after.filter(isExc).map((p) => [exceptionKey(p), p]));
   // The processor id no longer carries `order` (it is the array position), so the displayed
@@ -275,9 +290,8 @@ export function summarizePlan(
 
   // Security context: a single app-owned processor in the securityContext stage.
   const security: ChangeItem[] = [];
-  const SEC_ID = "sevassist_security_context";
-  const bs = before.find((p) => p.id === SEC_ID);
-  const as = after.find((p) => p.id === SEC_ID);
+  const bs = before.find((p) => p.id === processorId.securityContext);
+  const as = after.find((p) => p.id === processorId.securityContext);
   const secTitle = "Security context (dt.security_context)";
   if (as && !bs)
     security.push({ tone: "added", title: secTitle, detail: nameOf(as) });
@@ -292,7 +306,9 @@ export function summarizePlan(
     security.push({ tone: "removed", title: secTitle, detail: nameOf(bs) });
 
   const internalChanged = plan.processorChanges.some((c) =>
-    /^sevassist_(build_keys|apply_severity|default_combine)/.test(c.id),
+    [processorId.applySeverity, processorId.defaultCombine].some((id) =>
+      c.id.startsWith(id),
+    ),
   );
 
   return {
@@ -308,14 +324,20 @@ export function summarizePlan(
 
 const TONES: ChangeTone[] = ["added", "changed", "removed"];
 
+/** The items of each tone in a fixed order (added, changed, removed), skipping empty tones. */
+function byTone(items: ChangeItem[]): [ChangeTone, ChangeItem[]][] {
+  return TONES.map((tone): [ChangeTone, ChangeItem[]] => [
+    tone,
+    items.filter((i) => i.tone === tone),
+  ]).filter(([, xs]) => xs.length > 0);
+}
+
 /** One line for the deploy confirmation, in rule terms ("1 exception changed (#0 Foo)") rather than
  * processor counts. A reorder reads as "changed" because exceptions are paired by rule identity. */
 export function describeChangeLine(s: ChangeSummary): string {
   const parts: string[] = [];
   const group = (noun: string, items: ChangeItem[]) => {
-    for (const tone of TONES) {
-      const xs = items.filter((i) => i.tone === tone);
-      if (xs.length === 0) continue;
+    for (const [tone, xs] of byTone(items)) {
       const names =
         xs
           .slice(0, 3)
@@ -354,8 +376,8 @@ const TONE_WORD: Record<ChangeTone, string> = {
 export function describeChangeLines(s: ChangeSummary): string[] {
   const lines: string[] = [];
   const add = (noun: string, items: ChangeItem[]) => {
-    for (const tone of TONES) {
-      for (const i of items.filter((x) => x.tone === tone)) {
+    for (const [tone, xs] of byTone(items)) {
+      for (const i of xs) {
         const extra =
           tone === "changed" && i.changes && i.changes.length > 0
             ? i.changes.join("; ")

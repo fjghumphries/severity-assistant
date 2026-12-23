@@ -9,7 +9,10 @@
  * are pure; only the two `run`/`fetch` functions touch the SDK.
  */
 
+import { errorText } from "../errorText";
 import { queryExecutionClient } from "@dynatrace-sdk/client-query";
+
+import { dqlStringLiteral } from "../compiler/keys";
 
 export type PatternTestResult =
   | { status: "reads"; value: string }
@@ -23,12 +26,10 @@ export function patternShapeProblem(pattern: string): string | null {
   return null;
 }
 
-const lit = (s: string) => JSON.stringify(s);
-
 /** The DQL that runs `pattern` on `sample` and returns what it captured into `sa_v`. */
 export function buildPatternTestQuery(sample: string, pattern: string): string {
-  return `data record(content = ${lit(sample)})
-| parse content, ${lit(pattern)}
+  return `data record(content = ${dqlStringLiteral(sample)})
+| parse content, ${dqlStringLiteral(pattern)}
 | fields sa_v`;
 }
 
@@ -111,7 +112,7 @@ export async function runPatternTest(
       pattern,
     );
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorText(e);
     return {
       status: "invalid",
       message: `The pattern could not be parsed: ${message}`,
@@ -125,9 +126,9 @@ export function buildLatestSampleQuery(target: {
   detectorId?: string | null;
 }): string | null {
   const cond = target.detectorId
-    ? `dt.settings.object_id == ${lit(target.detectorId)}`
+    ? `dt.settings.object_id == ${dqlStringLiteral(target.detectorId)}`
     : target.eventName?.trim()
-      ? `event.name == ${lit(target.eventName.trim())}`
+      ? `event.name == ${dqlStringLiteral(target.eventName.trim())}`
       : null;
   if (!cond) return null;
   return `fetch dt.davis.events, from:-2h

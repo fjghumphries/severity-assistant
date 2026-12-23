@@ -44,64 +44,6 @@ export default defineConfig([
   },
   {
     files: ["**/*.ts", "**/*.tsx"],
-    ignores: [
-      "**/*.action.*",
-      "**/*.widget.*",
-      "**/*.test.ts",
-      "**/test-utils.ts",
-    ],
-    languageOptions: {
-      parser: tseslint.parser,
-      parserOptions: {
-        projectService: true,
-      },
-    },
-    plugins: {
-      eslint,
-      "@typescript-eslint": tseslint.plugin,
-      react,
-      "react-hooks": reactHooks,
-      noSecrets,
-      security,
-      n,
-      nounsanitized,
-      "@microsoft/sdl": pluginMicrosoftSdl,
-    },
-    extends: [
-      eslint.configs.recommended,
-      tseslint.configs.recommended,
-      tseslint.configs.recommendedTypeChecked,
-      react.configs.flat.recommended,
-      nounsanitized.configs.recommended,
-    ],
-    rules: {
-      "no-eval": "error",
-      "@typescript-eslint/no-floating-promises": "warn",
-      "@typescript-eslint/no-deprecated": "error",
-      "react-hooks/rules-of-hooks": "error",
-      "react-hooks/exhaustive-deps": "warn",
-      "react/no-unescaped-entities": "off",
-      "react/prop-types": "off",
-      "react/no-danger": "warn",
-      "react/jsx-no-script-url": "warn",
-      "nounsanitized/method": "warn",
-      "nounsanitized/property": "warn",
-      "@microsoft/sdl/no-inner-html": "warn",
-      "@microsoft/sdl/no-document-write": "warn",
-      "noSecrets/no-secrets": [
-        "error",
-        {
-          additionalRegexes: {
-            "Dynatrace Token":
-              "dt0[a-zA-Z]{1}[0-9]{2}\\.[A-Z0-9]{8,24}\\.[A-Z0-9]{64}",
-          },
-        },
-      ],
-      "no-restricted-imports": noRestrictedImportsDynatraceStratoRule,
-    },
-  },
-  {
-    files: ["**/*.action.ts", "**/*.widget.tsx"],
     ignores: ["**/*.test.ts", "**/test-utils.ts"],
     languageOptions: {
       parser: tseslint.parser,
@@ -131,9 +73,6 @@ export default defineConfig([
       "no-eval": "error",
       "@typescript-eslint/no-floating-promises": "warn",
       "@typescript-eslint/no-deprecated": "error",
-      "@typescript-eslint/no-unsafe-member-access": "warn",
-      "@typescript-eslint/no-unused-vars": "warn",
-      "@typescript-eslint/no-unsafe-assignment": "warn",
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
       "react/no-unescaped-entities": "off",

@@ -8,7 +8,7 @@ import { Button } from "@dynatrace/strato-components/buttons";
 import { Chip } from "@dynatrace/strato-components/content";
 
 import { PROSE_WIDTH } from "./Prose";
-import type { StepState } from "./steps";
+import type { StepState } from "./StepRow";
 
 export interface PageAction {
   label: string;

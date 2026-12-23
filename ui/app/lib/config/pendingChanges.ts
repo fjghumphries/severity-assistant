@@ -1,5 +1,5 @@
 import { compile } from "../compiler";
-import { buildDeployPlan, type LivePipeline } from "../deploy/plan";
+import { buildDeployPlan, isInSync, type LivePipeline } from "../deploy/plan";
 import type { RoleRegistry } from "../types/registry";
 import type { ProfileRulesRead } from "./readAllRules";
 import { effectiveRegistry, listProfiles } from "./profiles";
@@ -28,7 +28,7 @@ export function profilesWithPendingChanges(
       continue;
     }
     const plan = buildDeployPlan(compiled.pipeline, live);
-    if (!(plan.noChange || plan.wordingOnly)) pending.add(p.id);
+    if (!isInSync(plan)) pending.add(p.id);
   }
   return pending;
 }

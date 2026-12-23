@@ -24,15 +24,15 @@ import { AppTable } from "../../components/AppTable";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Chip } from "@dynatrace/strato-components/content";
 import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
-import { labelValueOptions } from "../../lib/explain/values";
+import { labelValueOptions, type ValueOption } from "../../lib/explain/values";
+import type { MatchMode } from "../../lib/rules/candidate";
 import type { DiscoveryRow } from "../../lib/types/discovery";
 import type { EventCatalogueEntry } from "../../lib/queries/derive";
 import type { AnomalyDetectorOption } from "../../lib/queries/useAnomalyDetectors";
-import type { RoleRegistry } from "../../lib/types/registry";
+import { usableRoles, type RoleRegistry } from "../../lib/types/registry";
 import type { Rule } from "../../lib/types/rule";
 import { HelpTip } from "../../components/HelpTip";
 import { SeverityBadge, severityText } from "../../components/SeverityBadge";
-import { usableRoles } from "./shared";
 
 interface Props {
   rules: Rule[];
@@ -47,6 +47,66 @@ const OTHER = "__other__";
 const NOT_SET = "__notset__";
 
 /**
+ * One label's value: a pick from the values seen on recent events (and used by rules), or a typed
+ * one. The text box shows when there is nothing to pick, "Other" was chosen, or the current value
+ * is not one of the options.
+ */
+const LabelValueField = ({
+  label,
+  options,
+  value,
+  typing,
+  onTyping,
+  onChange,
+}: {
+  label: string;
+  options: ValueOption[];
+  value: string;
+  /** The user chose "Other (type a value)". */
+  typing: boolean;
+  onTyping: (typing: boolean) => void;
+  onChange: (value: string) => void;
+}) => {
+  const known = options.some((o) => o.value === value);
+  const showText = typing || options.length === 0 || (value !== "" && !known);
+  const selectValue = showText ? OTHER : value === "" ? NOT_SET : value;
+  return (
+    <Flex flexDirection="column" gap={2} style={{ minWidth: 180 }}>
+      <Paragraph>{label}</Paragraph>
+      {options.length > 0 && (
+        <Select
+          value={selectValue}
+          onChange={(v) => {
+            if (!v) return;
+            if (v === OTHER) {
+              onTyping(true);
+              return;
+            }
+            onTyping(false);
+            onChange(v === NOT_SET ? "" : v);
+          }}
+        >
+          <Select.Content>
+            <Select.Option value={NOT_SET}>(not set)</Select.Option>
+            {options.map((o) => (
+              <Select.Option key={o.value} value={o.value}>
+                {o.count > 0
+                  ? `${o.value} (${o.count})`
+                  : `${o.value} (used by a rule)`}
+              </Select.Option>
+            ))}
+            <Select.Option value={OTHER}>Other (type a value)...</Select.Option>
+          </Select.Content>
+        </Select>
+      )}
+      {showText && (
+        <TextInput value={value} onChange={onChange} placeholder="(not set)" />
+      )}
+    </Flex>
+  );
+};
+
+/**
  * "Explain an event", inline on the Rules screen: pick an event or detector and type the label values it carries; the app
  * says which rule wins, which others matched or missed and why. A way to check behaviour without
  * reading the pipeline. Pure evaluation lives in `lib/explain`.
@@ -58,8 +118,8 @@ const ManualExplain = ({
   discoveryRows,
   detectors,
 }: Props) => {
-  const roles = usableRoles(registry);
-  const [mode, setMode] = useState<"event" | "detector">("event");
+  const roles = useMemo(() => usableRoles(registry?.roles ?? []), [registry]);
+  const [mode, setMode] = useState<MatchMode>("event");
   const [eventName, setEventName] = useState("");
   const [detectorId, setDetectorId] = useState<string | null>(null);
   const [labels, setLabels] = useState<Record<string, string>>({});
@@ -102,7 +162,7 @@ const ManualExplain = ({
           <Flex gap={12} flexWrap="wrap" alignItems="flex-end">
             <ToggleButtonGroup
               value={mode}
-              onChange={(v) => v && setMode(v as "event" | "detector")}
+              onChange={(v) => v && setMode(v as MatchMode)}
             >
               <ToggleButtonGroup.Item value="event">
                 Event name
@@ -169,74 +229,15 @@ const ManualExplain = ({
           ) : (
             <Flex gap={16} flexWrap="wrap">
               {roles.map((r) => (
-                <Flex
+                <LabelValueField
                   key={r.role}
-                  flexDirection="column"
-                  gap={2}
-                  style={{ minWidth: 180 }}
-                >
-                  <Paragraph>{r.label}</Paragraph>
-                  {(() => {
-                    const opts = valueOptions[r.role] ?? [];
-                    const current = labels[r.role] ?? "";
-                    const known = opts.some((o) => o.value === current);
-                    const showText =
-                      typing[r.role] ||
-                      opts.length === 0 ||
-                      (current !== "" && !known);
-                    const selectValue = showText
-                      ? OTHER
-                      : current === ""
-                        ? NOT_SET
-                        : current;
-                    return (
-                      <>
-                        {opts.length > 0 && (
-                          <Select
-                            value={selectValue}
-                            onChange={(v) => {
-                              if (!v) return;
-                              if (v === OTHER) {
-                                setTyping((p) => ({ ...p, [r.role]: true }));
-                                return;
-                              }
-                              setTyping((p) => ({ ...p, [r.role]: false }));
-                              setLabels((p) => ({
-                                ...p,
-                                [r.role]: v === NOT_SET ? "" : v,
-                              }));
-                            }}
-                          >
-                            <Select.Content>
-                              <Select.Option value={NOT_SET}>
-                                (not set)
-                              </Select.Option>
-                              {opts.map((o) => (
-                                <Select.Option key={o.value} value={o.value}>
-                                  {o.count > 0
-                                    ? `${o.value} (${o.count})`
-                                    : `${o.value} (used by a rule)`}
-                                </Select.Option>
-                              ))}
-                              <Select.Option value={OTHER}>
-                                Other (type a value)...
-                              </Select.Option>
-                            </Select.Content>
-                          </Select>
-                        )}
-                        {showText && (
-                          <TextInput
-                            value={current}
-                            onChange={(v) =>
-                              setLabels((p) => ({ ...p, [r.role]: v }))
-                            }
-                            placeholder="(not set)"
-                          />
-                        )}
-                      </>
-                    );
-                  })()}
-                </Flex>
+                  label={r.label}
+                  options={valueOptions[r.role] ?? []}
+                  value={labels[r.role] ?? ""}
+                  typing={typing[r.role] ?? false}
+                  onTyping={(t) => setTyping((p) => ({ ...p, [r.role]: t }))}
+                  onChange={(v) => setLabels((p) => ({ ...p, [r.role]: v }))}
+                />
               ))}
             </Flex>
           )}

@@ -1,4 +1,4 @@
-import { buildDeployPlan, LivePipeline } from "./plan";
+import { buildDeployPlan, isInSync, LivePipeline } from "./plan";
 import type { PipelineValue, Processor } from "../compiler/types";
 
 const proc = (id: string, script = "fieldsAdd a = 1"): Processor => ({
@@ -265,5 +265,15 @@ describe("buildDeployPlan: stages beyond processing", () => {
     expect(
       (off.merged.securityContext as { processors: unknown[] }).processors,
     ).toEqual([]);
+  });
+});
+
+describe("isInSync", () => {
+  it("is true only for an identical or wording-only plan", () => {
+    const base = { noChange: false, wordingOnly: false };
+    expect(isInSync({ ...base, noChange: true } as never)).toBe(true);
+    expect(isInSync({ ...base, wordingOnly: true } as never)).toBe(true);
+    expect(isInSync(base as never)).toBe(false);
+    expect(isInSync(null)).toBe(false);
   });
 });

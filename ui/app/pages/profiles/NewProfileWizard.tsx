@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errorText";
 import React, { useMemo, useState } from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
@@ -12,8 +13,14 @@ import { Button } from "@dynatrace/strato-components/buttons";
 import { Modal } from "@dynatrace/strato-components/overlays";
 
 import { matcherProblems } from "../../lib/compiler/syntax";
+import { labelMatcher } from "../../lib/config/matcherPresets";
 import { listProfiles, newProfile } from "../../lib/config/profiles";
-import type { Profile, RoleRegistry } from "../../lib/types/registry";
+import { SEVERITY_RE } from "../../lib/config/validateRule";
+import {
+  usableRoles,
+  type Profile,
+  type RoleRegistry,
+} from "../../lib/types/registry";
 
 interface Props {
   /** The registry including the profiles drafted so far, so a new id never collides. */
@@ -27,8 +34,6 @@ type Take = "label" | "custom" | "catchall";
 
 const STEPS = ["Name", "Which events", "Review"];
 
-const quote = (v: string) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-
 /**
  * Creating a profile as three short steps in a dialog, so nothing is left to find at the bottom of
  * a page: a name, which events the profile takes (the one field that must be right, so it is built
@@ -38,9 +43,7 @@ const quote = (v: string) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
  * Mounted only while open, so its state starts fresh each time.
  */
 export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
-  const roles = registry.roles.filter(
-    (r) => r.enabled && r.cardinality === "single",
-  );
+  const roles = usableRoles(registry.roles);
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [take, setTake] = useState<Take>(roles.length > 0 ? "label" : "custom");
@@ -58,7 +61,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
       ? "true"
       : take === "label"
         ? role && value.trim()
-          ? `matchesValue(${role.field}, "${quote(value.trim())}")`
+          ? labelMatcher(role.field, value)
           : ""
         : custom.trim();
   const existingCatchAll = listProfiles(registry).find((p) => p.catchAll);
@@ -72,7 +75,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
       ? name.trim() !== ""
       : step === 1
         ? matcher !== "" && problems.length === 0
-        : fallback === "leave" || /^[1-5]$/.test(fallbackValue);
+        : fallback === "leave" || SEVERITY_RE.test(fallbackValue);
 
   const create = () => {
     const base = newProfile(name, registry);
@@ -90,7 +93,7 @@ export const NewProfileWizard = ({ registry, onCreate, onClose }: Props) => {
       .then(onClose)
       .catch((e: Error) => {
         setState("error");
-        setError(e.message);
+        setError(errorText(e));
       });
   };
 

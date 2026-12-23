@@ -1,5 +1,5 @@
 /**
- * `compile(rules, registry, opts): CompileResult` -- a pure function, no I/O, no randomness, no
+ * `compile(rules, registry): CompileResult` -- a pure function, no I/O, no randomness, no
  * clock reads. Same rules in, byte-identical pipeline out. See
  * docs/04-pipeline-compiler-spec.md's "Compiler algorithm (updated for D19/D20)" -- this file
  * follows that pseudocode directly.
@@ -26,10 +26,10 @@ import {
   groupDefaultsByTarget,
   pipelineSkeleton,
 } from "./processors";
-import { CompileResult, CompilerOptions, Processor } from "./types";
+import { CompileResult, Processor } from "./types";
 import { checkProcessorSyntax } from "./syntax";
-import { ruleTarget } from "./keys";
-import { validateCompiledPipeline } from "./validate";
+import { TEMP } from "./names";
+import { lookupBytes, validateCompiledPipeline } from "./validate";
 
 /** A threshold rule's `parse_pattern` must capture into this fixed name so the compiler can
  * build the `>=` if-chain without needing to parse the user's own DPL pattern to discover
@@ -64,13 +64,7 @@ function ruleLevelErrors(
   return errors;
 }
 
-export function compile(
-  rules: Rule[],
-  registry: RoleRegistry,
-  _opts: CompilerOptions = {},
-): CompileResult {
-  void _opts; // reserved, see types.ts -- no compiler behaviour depends on it yet.
-
+export function compile(rules: Rule[], registry: RoleRegistry): CompileResult {
   const active = rules.filter((r) => r.enabled);
 
   const errors = ruleLevelErrors(active, registry);
@@ -110,15 +104,11 @@ export function compile(
   const needsMerge =
     defaultGroups.length > 0 &&
     defaultsThreshold.length + defaultsPattern.length > 0;
-  const keyedDestination = needsMerge
-    ? "dt.temp.sev_default_keyed"
-    : "dt.temp.sev_default";
+  const keyedDestination = needsMerge ? TEMP.defaultKeyed : TEMP.default;
 
   const processors: Processor[] = [];
 
-  const numberDestination = needsMerge
-    ? "dt.temp.sev_default_num"
-    : "dt.temp.sev_default";
+  const numberDestination = needsMerge ? TEMP.defaultNum : TEMP.default;
 
   // One processor per pattern rule, shortest pattern first (the longer, more specific one wins).
   for (const rule of defaultsPattern) {
@@ -173,20 +163,12 @@ export function compile(
     securityContext ? [securityContext] : [],
     registry.pipelineDisplayName,
   );
-  const defaultLookupBytes = processors
-    .filter((p) => p.type === "inlineLookup")
-    .reduce(
-      (sum, p) => sum + (p.inlineLookup?.inlineLookupTable.length ?? 0),
-      0,
-    );
-
   const lookupKeys = defaultGroups.flatMap((g) =>
-    g.rules.flatMap((r) => {
-      const t = ruleTarget(r);
-      return t
-        ? [{ key: t.value, family: t.family, chars: t.value.length }]
-        : [];
-    }),
+    g.entries.map(({ target: t }) => ({
+      key: t.value,
+      family: t.family,
+      chars: t.value.length,
+    })),
   );
   const longestLookupKeys = [...lookupKeys]
     .sort((a, b) => b.chars - a.chars || a.key.localeCompare(b.key))
@@ -202,7 +184,7 @@ export function compile(
       processorCount: processors.length,
       exceptionProcessorCount: exceptions.length,
       defaultGroupCount: defaultGroups.length,
-      defaultLookupBytes,
+      defaultLookupBytes: lookupBytes(processors),
     },
   };
 }

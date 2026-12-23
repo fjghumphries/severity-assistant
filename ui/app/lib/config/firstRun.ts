@@ -1,6 +1,7 @@
 import {
   BUILT_IN_ROLE_TEMPLATES,
   emptyRegistry,
+  mappedRoles,
   type RoleRegistry,
 } from "../types/registry";
 
@@ -29,7 +30,5 @@ export function firstRunRegistry(): RoleRegistry {
 /** True when no label is usable in a rule yet, i.e. setup has not been done (or was skipped). */
 export function needsSetup(registry: RoleRegistry | null): boolean {
   if (!registry) return false;
-  return !registry.roles.some(
-    (r) => r.enabled && r.cardinality === "single" && r.field.trim() !== "",
-  );
+  return mappedRoles(registry.roles).length === 0;
 }

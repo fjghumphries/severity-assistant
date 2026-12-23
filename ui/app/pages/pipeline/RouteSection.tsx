@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errorText";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
@@ -10,11 +11,10 @@ import { Button } from "@dynatrace/strato-components/buttons";
 import { Checkbox, Switch } from "@dynatrace/strato-components/forms";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 
-import { downloadBackup, makeBackup } from "../../lib/backup/backupFile";
+import { downloadRoutingBackup } from "../../lib/backup/liveBackup";
 import {
   readPipelineIndex,
   readRouting,
-  ROUTING_SCHEMA_ID,
   writeRouting,
 } from "../../lib/deploy/pipelineApi";
 import type { LiveRouting } from "../../lib/deploy/pipelineApi";
@@ -87,7 +87,7 @@ export const RouteSection = ({
       readPipelineIndex().then(setPipelines, () => setPipelines(null));
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   }, []);
 
@@ -154,8 +154,7 @@ export const RouteSection = ({
     setWriting(true);
     setMessage(null);
     try {
-      if (backupFirst)
-        downloadBackup(makeBackup("routing", ROUTING_SCHEMA_ID, routing));
+      if (backupFirst) downloadRoutingBackup(routing);
       await writeRouting(routing, plan.entries);
       setMessage(
         plan.action === "disable"
@@ -166,7 +165,7 @@ export const RouteSection = ({
       );
     } catch (e) {
       setMessage(
-        `Routing write failed (a version conflict means someone changed routing since it was read): ${e instanceof Error ? e.message : String(e)}`,
+        `Routing write failed (a version conflict means someone changed routing since it was read): ${errorText(e)}`,
       );
     } finally {
       setWriting(false);

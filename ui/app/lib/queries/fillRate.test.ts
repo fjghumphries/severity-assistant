@@ -1,9 +1,5 @@
-import {
-  buildFillRateQuery,
-  isProbeableField,
-  probeFields,
-  readFillRates,
-} from "./fillRate";
+import { isProbeableField } from "./dqlFields";
+import { buildFillRateQuery, probeFields, readFillRates } from "./fillRate";
 
 describe("fill rate", () => {
   it("accepts plain dotted identifiers only", () => {

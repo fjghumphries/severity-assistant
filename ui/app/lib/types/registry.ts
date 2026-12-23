@@ -99,11 +99,31 @@ export const DEFAULT_MAX_CONDITIONS_PER_RULE = 4;
  * a fifth condition that the rule record silently drops, widening what the rule matches.
  */
 export function derivedMaxConditions(roles: RoleDefinition[]): number {
-  const usable = roles.filter(
-    (r) => r.enabled && r.cardinality === "single",
-  ).length;
-  return Math.max(1, Math.min(4, usable));
+  return Math.max(1, Math.min(4, usableRoles(roles).length));
 }
+
+/** A label's display name, falling back to its id when it was removed ("" for no label). */
+export const roleLabel = (
+  registry: Pick<RoleRegistry, "roles">,
+  role: string | null,
+): string =>
+  role === null
+    ? ""
+    : (registry.roles.find((r) => r.role === role)?.label ?? role);
+
+type UsabilityFields = Pick<RoleDefinition, "enabled" | "cardinality">;
+
+/** A label a rule or matcher can use: switched on and single-valued (a multi-value field cannot be compared). */
+export const isUsableRole = (r: UsabilityFields): boolean =>
+  r.enabled && r.cardinality === "single";
+
+export const usableRoles = <T extends UsabilityFields>(roles: T[]): T[] =>
+  roles.filter(isUsableRole);
+
+/** Usable labels that are also mapped to a tenant field (a blank field matches nothing). */
+export const mappedRoles = <T extends UsabilityFields & { field: string }>(
+  roles: T[],
+): T[] => roles.filter((r) => isUsableRole(r) && r.field.trim() !== "");
 
 /** The four built-in roles from the original test tenant (docs/10-phase0-results.md). Used only
  * as a starting point for the guided setup flow -- never assumed to exist without user

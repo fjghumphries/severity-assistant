@@ -1,3 +1,4 @@
+import { errorText } from "../lib/errorText";
 import React, { useEffect, useMemo, useState } from "react";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
@@ -14,7 +15,7 @@ import { ProgressCircle } from "@dynatrace/strato-components/content";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 
 import { useFillRates } from "../lib/queries/useFillRates";
-import { isProbeableField } from "../lib/queries/fillRate";
+import { isProbeableField } from "../lib/queries/dqlFields";
 import { RoleDefinition, RoleRegistry } from "../lib/types/registry";
 import { DangerZone } from "./settings/DangerZone";
 import { RulesTransfer } from "./settings/RulesTransfer";
@@ -167,7 +168,7 @@ export const Settings = () => {
       })
       .catch((e: Error) => {
         setSaveState("error");
-        setSaveError(e.message);
+        setSaveError(errorText(e));
       });
   };
 

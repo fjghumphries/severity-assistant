@@ -7,6 +7,8 @@
  * Pure, no SDK imports. Reading/writing the routing settings object is in `pipelineApi.ts`.
  */
 
+import { APP_NAME } from "../compiler/names";
+
 export interface RoutingEntry {
   description: string;
   enabled: boolean;
@@ -16,10 +18,7 @@ export interface RoutingEntry {
   [key: string]: unknown;
 }
 
-export const ROUTE_DESCRIPTION = "Severity Assistant (managed by the app)";
-
-/** Every route the app writes starts with this, which is how managed routes are recognised. */
-export const MANAGED_ROUTE_PREFIX = "Severity Assistant";
+export const ROUTE_DESCRIPTION = `${APP_NAME} (managed by the app)`;
 
 export type RouteAction = "enable" | "disable";
 
@@ -31,8 +30,6 @@ export interface RoutePlan {
   /** Enabled entries that ours will sit above: events they used to receive may now be taken by
    * ours instead (only the ones ours matches -- all of them if the matcher is "true"). */
   shadowing: RoutingEntry[];
-  /** Enabled entries above ours that would swallow its events (silent failure, docs/11). */
-  shadowedBy: RoutingEntry[];
   warnings: string[];
 }
 
@@ -118,8 +115,8 @@ export function planRouteOrder(
   };
 }
 
-const isManaged = (e: RoutingEntry) =>
-  e.description.startsWith(MANAGED_ROUTE_PREFIX);
+/** Every route the app writes starts with the app's name, which is how managed routes are recognised. */
+const isManaged = (e: RoutingEntry) => e.description.startsWith(APP_NAME);
 
 /** True when no other app-managed route sits below the entry for this pipeline (the catch-all must
  * be the last of the app's routes). A missing entry counts as in place: there is nothing to move. */
@@ -191,9 +188,6 @@ export function planRoute(
     entries,
     noChange: same,
     shadowing,
-    // A specific route is placed first, so nothing sits above it; the catch-all deliberately sits
-    // below the app's other routes (they are meant to win), so they are not "shadowing" it.
-    shadowedBy: [],
     warnings,
   };
 }

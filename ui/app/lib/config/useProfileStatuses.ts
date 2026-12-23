@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
-import { readPipelineIndex, readRouting } from "../deploy/pipelineApi";
 import { describeRouteStateFor } from "../deploy/routing";
-import type { ProfileStatusKey } from "../fleet/fleet";
+import { profileStatusKey, type ProfileStatusKey } from "../fleet/fleet";
+import { useFleetData } from "./FleetData";
 import { useSharedRegistry } from "./ProfileContext";
 import { effectiveRegistry, listProfiles } from "./profiles";
 import { useCannotReadPipelines } from "./SettingsAccess";
-import { useRefetchOnStatePrefix } from "./stateEvents";
 import { usePendingProfiles } from "./usePendingProfiles";
 
 /**
@@ -18,35 +17,15 @@ export function useProfileStatuses(): Map<string, ProfileStatusKey> {
   const { registry } = useSharedRegistry();
   const pending = usePendingProfiles();
   const cannotRead = useCannotReadPipelines();
-  const [live, setLive] = useState<{
-    pipelines: Map<string, string>;
-    routing: Parameters<typeof describeRouteStateFor>[0];
-  } | null>(null);
-
-  const load = useCallback(async () => {
-    const [pipelines, routing] = await Promise.allSettled([
-      readPipelineIndex(),
-      readRouting(),
-    ]);
-    if (pipelines.status !== "fulfilled" || routing.status !== "fulfilled") {
-      setLive(null);
-      return;
-    }
-    setLive({
-      pipelines: pipelines.value,
-      routing: routing.value.value.routingEntries.map((e) => ({
-        ...e,
-        description: "",
-        pipelineType: "custom",
-      })),
-    });
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-  // A save of any profile's settings or rules may change what is deployed.
-  useRefetchOnStatePrefix("severity-assistant.", load);
+  const { tenant } = useFleetData();
+  // Both reads must have worked: with one missing, "not deployed" would be a guess.
+  const live = useMemo(
+    () =>
+      tenant?.pipelines && tenant.routing
+        ? { pipelines: tenant.pipelines, routing: tenant.routing }
+        : null,
+    [tenant],
+  );
 
   return useMemo(() => {
     const out = new Map<string, ProfileStatusKey>();
@@ -59,38 +38,19 @@ export function useProfileStatuses(): Map<string, ProfileStatusKey> {
         matcher: eff.routeMatcher,
       };
       // An empty settings list is what a missing read grant looks like: say so, do not call it "not deployed".
-      if (cannotRead) {
-        out.set(p.id, "no-access");
-        continue;
-      }
-      if (!live) {
-        out.set(p.id, "loading");
-        continue;
-      }
-      const objectId = live.pipelines.get(profile.customId);
-      if (!objectId) {
-        out.set(p.id, "not-deployed");
-        continue;
-      }
-      const state = describeRouteStateFor(
-        live.routing,
-        objectId,
-        profile.matcher,
-      ).state;
-      // Deployed and not shadowed, but the rules have changed since: say so instead of "live".
-      if ((state === "live" || state === "disabled") && pending.has(p.id)) {
-        out.set(p.id, "changes-pending");
-        continue;
-      }
+      const objectId = live?.pipelines.get(profile.customId);
       out.set(
         p.id,
-        state === "live"
-          ? "live"
-          : state === "outdated"
-            ? "outdated"
-            : state === "shadowed"
-              ? "shadowed"
-              : "not-routed",
+        profileStatusKey({
+          cannotRead,
+          deployed: live ? Boolean(objectId) : null,
+          route:
+            live && objectId
+              ? describeRouteStateFor(live.routing, objectId, profile.matcher)
+                  .state
+              : null,
+          pending: pending.has(p.id),
+        }),
       );
     }
     return out;

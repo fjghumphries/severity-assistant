@@ -29,13 +29,6 @@ export type LegacyColumn = (typeof ROLE_COLUMNS)[number];
 /** A discovery column holding one label's value: a fixed one, or `r_<role id>` for any other label. */
 export type RoleColumn = LegacyColumn | `r_${string}`;
 
-export const ROLE_LABELS: Record<LegacyColumn, string> = {
-  bu: "Business Unit",
-  app: "Application",
-  tier: "Tier",
-  stage: "Stage",
-};
-
 /** Discovery query timeframe options, per docs/10-phase0-results.md query cost rules. */
 export type DiscoveryWindow = "2h" | "24h" | "7d";
 

@@ -21,14 +21,13 @@ import { useFlowStatus } from "../lib/config/FlowStatus";
 import { describeMatcher, labelsFromRoles } from "../lib/config/matcherText";
 import { profileColor } from "../lib/config/profileColor";
 import { nextStep } from "../lib/deploy/nextStep";
-import { useAllRules } from "../lib/config/useAllRules";
+import { useFleetData } from "../lib/config/FleetData";
 import { severityCounts } from "../lib/fleet/severityCounts";
 import { SeverityLadder } from "./SeverityLadder";
 
 /** The banner for the All profiles scope: the severity motif, and a one-line summary. */
 const AllProfilesBanner = ({ profileCount }: { profileCount: number }) => {
-  const { registry } = useEffectiveRegistry();
-  const { data } = useAllRules(registry);
+  const { rules: data } = useFleetData();
   const counts = severityCounts((data ?? []).flatMap((p) => p.rules));
   return (
     <Flex

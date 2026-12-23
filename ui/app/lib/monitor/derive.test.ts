@@ -1,6 +1,8 @@
 import {
+  bySource,
   byDetector,
   classify,
+  eventNames,
   filterOptions,
   filterRows,
   normalizeRows,
@@ -110,6 +112,39 @@ it("coerces string counts so sums stay numeric", () => {
     row({ c: "2" as unknown as number }),
   ];
   expect(totals(normalizeRows(raw)).total).toBe(7);
+});
+
+it("gives the same answers from rows prepared at load as from plain rows", () => {
+  const prepared = normalizeRows(rows);
+  expect(prepared.map(classify)).toEqual(rows.map(classify));
+  expect(totals(prepared)).toEqual(totals(rows));
+  const series = (r: MonitorRow[]) =>
+    timeSeriesBy(r, 3_600_000, (x) => x["event.name"]);
+  expect(series(prepared)).toEqual(series(rows));
+  expect(byDetector(prepared, (id) => id)).toEqual(
+    byDetector(rows, (id) => id),
+  );
+});
+
+it("tallies names, sources and unmatched names most frequent first", () => {
+  expect(eventNames(rows)).toEqual([
+    { eventName: "E", events: 10 },
+    { eventName: "Other", events: 4 },
+  ]);
+  expect(eventNames(rows, true)).toEqual([{ eventName: "Other", events: 4 }]);
+  expect(bySource(rows)[0]).toEqual({
+    source: "not processed by the app",
+    events: 5,
+  });
+});
+
+it("names events that have no detector in one place", () => {
+  expect(byDetector(rows, (id) => id).map((d) => d.detector)).toContain(
+    "(not detector-based)",
+  );
+  expect(
+    splitBy(rows, "detector", (id) => id).map((e) => e.category),
+  ).toContain("(not detector-based)");
 });
 
 it("filters rows by selected labels across dimensions", () => {

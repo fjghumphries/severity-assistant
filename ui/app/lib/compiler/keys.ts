@@ -1,6 +1,6 @@
 /**
  * Shared key/matcher-building primitives -- one implementation used by both the Default key
- * builder (Phase 0/2) and the Exception matchers (Phase 3), so the two sides can never drift
+ * builder and the Exception matchers, so the two sides can never drift
  * (docs/03-config-store-and-rule-model.md Part 3 point 6).
  */
 

@@ -4,7 +4,12 @@ import {
   buildExceptionProcessor,
   buildDefaultThresholdProcessor,
 } from "./processors";
-import { describeBands, describeTarget, describeWhen } from "./wording";
+import {
+  describeBands,
+  describeTarget,
+  describeWhen,
+  matchPhrase,
+} from "./wording";
 
 const registry = {
   maxConditionsPerRule: 4,
@@ -72,4 +77,17 @@ test("processor descriptions say what the processor does", () => {
   expect(buildExceptionProcessor(exc, registry).description).toBe(
     'Severity Assistant: exception #2 - set severity 1 for events named "Foo" when Business Unit = bu1',
   );
+});
+
+describe("matchPhrase", () => {
+  it("names the comparison, or null for an exact name", () => {
+    const rule = emptyRule();
+    expect(matchPhrase(rule)).toBeNull();
+    expect(matchPhrase({ ...rule, event_name_match: "contains" })).toBe(
+      "contains",
+    );
+    expect(matchPhrase({ ...rule, event_name_match: "startsWith" })).toBe(
+      "starts with",
+    );
+  });
 });

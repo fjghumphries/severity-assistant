@@ -62,9 +62,6 @@ export interface Rule {
   updated_by: string;
 }
 
-/** A rule stores its conditions in four fixed slots (md1..md4), so four is the hard ceiling. */
-export const MAX_CONDITION_SLOTS = 4;
-
 const CONDITION_SLOTS: ConditionSlot[] = [1, 2, 3, 4];
 
 export function getConditions(rule: Rule): RuleCondition[] {
@@ -91,15 +88,20 @@ export function setConditions(rule: Rule, conditions: RuleCondition[]): Rule {
  * the definition can never drift between them.
  */
 export function isException(rule: Rule): boolean {
-  return getConditions(rule).some((c) => c.role !== null);
+  // Called in sorts and filters over every rule: no per-call allocation (same as getConditions).
+  return (
+    rule.md1_role !== null ||
+    rule.md2_role !== null ||
+    rule.md3_role !== null ||
+    rule.md4_role !== null
+  );
 }
 
-/** `event_name_match` defaults to "exact" when null/absent (D19, docs/03 Part 6). */
-export function effectiveEventNameMatch(
-  rule: Rule,
-): "exact" | "startsWith" | "contains" {
-  return rule.event_name_match ?? "exact";
-}
+/** Sort comparator for the exception order; a rule with no order sorts as 0. */
+export const byOrder = (
+  a: Pick<Rule, "order">,
+  b: Pick<Rule, "order">,
+): number => (a.order ?? 0) - (b.order ?? 0);
 
 export function emptyRule(): Rule {
   return {

@@ -7,17 +7,15 @@ import React, {
   useState,
 } from "react";
 
-import type { StepKey, StepState } from "../../components/steps";
+import type { StepKey } from "../../components/steps";
+import type { StepState } from "../../components/StepRow";
 import { compile } from "../compiler";
-import {
-  readLivePipeline,
-  readPipelineIndex,
-  readRouting,
-} from "../deploy/pipelineApi";
-import { buildDeployPlan, type LivePipeline } from "../deploy/plan";
+import { readLivePipeline } from "../deploy/pipelineApi";
+import { buildDeployPlan, isInSync, type LivePipeline } from "../deploy/plan";
 import { describeRouteStateFor } from "../deploy/routing";
 import type { DeployKind, RouteKind } from "../deploy/nextStep";
-import { useEffectiveRegistry, useProfiles } from "./ProfileContext";
+import { useFleetData } from "./FleetData";
+import { useEffectiveRegistry } from "./ProfileContext";
 import { useRules } from "./useRules";
 import { useCannotReadPipelines } from "./SettingsAccess";
 import { DEPLOYMENT_CHANGED_KEY, notifyStateChanged } from "./stateEvents";
@@ -65,14 +63,10 @@ export const FlowStatusProvider = ({
   children: React.ReactNode;
 }) => {
   const { registry } = useEffectiveRegistry();
-  const { profiles, profileId } = useProfiles();
   const { rules, isLoading: rulesLoading } = useRules();
   const [version, setVersion] = useState(0);
   const cannotRead = useCannotReadPipelines();
-  const [tenant, setTenant] = useState<{
-    pipelines: Map<string, string> | null;
-    routing: { pipelineId: string; enabled: boolean; matcher: string }[] | null;
-  } | null>(null);
+  const { tenant } = useFleetData();
 
   // undefined = not read yet, null = read and no such pipeline, otherwise the live object.
   const [live, setLive] = useState<LivePipeline | null | undefined>(undefined);
@@ -105,30 +99,19 @@ export const FlowStatusProvider = ({
     };
   }, [customId, version, cannotRead]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.allSettled([readPipelineIndex(), readRouting()]).then(
-      ([p, r]) => {
-        if (cancelled) return;
-        setTenant({
-          pipelines: p.status === "fulfilled" ? p.value : null,
-          routing:
-            r.status === "fulfilled" ? r.value.value.routingEntries : null,
-        });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [version, profileId]);
+  const route = useMemo((): RouteKind | null => {
+    if (!registry || !tenant?.pipelines || !tenant.routing) return null;
+    const objectId = tenant.pipelines.get(registry.pipelineCustomId);
+    if (!objectId) return null;
+    return describeRouteStateFor(
+      tenant.routing,
+      objectId,
+      registry.routeMatcher,
+    ).state;
+  }, [registry, tenant]);
 
   const steps = useMemo(() => {
-    const out: Partial<Record<StepKey, StepState>> = {
-      profiles: {
-        label: `${profiles.length} profile${profiles.length === 1 ? "" : "s"}`,
-        tone: "neutral",
-      },
-    };
+    const out: Partial<Record<StepKey, StepState>> = {};
     if (!rulesLoading) {
       const enabled = rules.filter((r) => r.enabled).length;
       out.rules = {
@@ -144,15 +127,6 @@ export const FlowStatusProvider = ({
       if (!objectId) {
         out.pipeline = { label: "Not deployed", tone: "warning" };
       } else if (tenant.routing) {
-        const route = describeRouteStateFor(
-          tenant.routing.map((e) => ({
-            ...e,
-            description: "",
-            pipelineType: "custom",
-          })),
-          objectId,
-          registry.routeMatcher,
-        ).state;
         out.pipeline =
           route === "live"
             ? { label: "Live", tone: "success" }
@@ -166,7 +140,7 @@ export const FlowStatusProvider = ({
       }
     }
     return out;
-  }, [profiles.length, rules, rulesLoading, tenant, registry, cannotRead]);
+  }, [rules, rulesLoading, tenant, registry, cannotRead, route]);
 
   const deploy = useMemo((): DeployState | null => {
     if (!registry || rulesLoading || live === undefined) return null;
@@ -188,7 +162,7 @@ export const FlowStatusProvider = ({
       };
     }
     const plan = buildDeployPlan(compiled.pipeline, live);
-    if (plan.noChange || plan.wordingOnly) {
+    if (isInSync(plan)) {
       return {
         kind: "in-sync",
         label: plan.wordingOnly
@@ -205,21 +179,6 @@ export const FlowStatusProvider = ({
       pending: true,
     };
   }, [registry, rules, rulesLoading, live]);
-
-  const route = useMemo((): RouteKind | null => {
-    if (!registry || !tenant?.pipelines || !tenant.routing) return null;
-    const objectId = tenant.pipelines.get(registry.pipelineCustomId);
-    if (!objectId) return null;
-    return describeRouteStateFor(
-      tenant.routing.map((e) => ({
-        ...e,
-        description: "",
-        pipelineType: "custom",
-      })),
-      objectId,
-      registry.routeMatcher,
-    ).state;
-  }, [registry, tenant]);
 
   const enabledRules = useMemo(
     () => rules.filter((r) => r.enabled).length,

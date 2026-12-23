@@ -12,7 +12,8 @@ export interface ValidationIssue {
   message: string;
 }
 
-const SEVERITY_RE = /^[1-5]$/;
+/** An ITIL severity, "1" (most severe) to "5". */
+export const SEVERITY_RE = /^[1-5]$/;
 
 /**
  * Per-rule validation, run before every save. Mirrors the rule-level rows of the validation

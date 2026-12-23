@@ -14,20 +14,21 @@
 import type { ValidationIssue } from "../config/validateRule";
 import type { Processor } from "./types";
 
+const MATCHER_FUNCTION_NAMES = [
+  "matchesPhrase",
+  "matchesValue",
+  "isNull",
+  "isNotNull",
+  "duration",
+  "iAny",
+];
+
 /** Functions and logical keywords allowed in a `matcher`. `==`/comparisons are operators. */
 export const MATCHER_FUNCTIONS: ReadonlySet<string> = new Set(
-  [
-    "matchesPhrase",
-    "matchesValue",
-    "isNull",
-    "isNotNull",
-    "duration",
-    "iAny",
-    "and",
-    "or",
-    "not",
-  ].map((s) => s.toLowerCase()),
+  [...MATCHER_FUNCTION_NAMES, "and", "or", "not"].map((s) => s.toLowerCase()),
 );
+
+const ALLOWED_IN_MATCHER = MATCHER_FUNCTION_NAMES.join(", ");
 
 /** Commands allowed in a DQL processor script. */
 export const SCRIPT_COMMANDS: ReadonlySet<string> = new Set(
@@ -94,7 +95,7 @@ export function matcherProblems(matcher: string): string[] {
     .filter((fn) => !MATCHER_FUNCTIONS.has(fn.toLowerCase()))
     .map(
       (fn) =>
-        `${fn}() is not allowed in a matcher (allowed: matchesValue, matchesPhrase, isNull, isNotNull, duration).`,
+        `${fn}() is not allowed in a matcher (allowed: ${ALLOWED_IN_MATCHER}).`,
     );
 }
 
@@ -107,7 +108,7 @@ export function checkProcessorSyntax(
       if (!MATCHER_FUNCTIONS.has(fn.toLowerCase())) {
         errors.push({
           field: "matcher",
-          message: `${p.id}: function ${fn}() is not allowed in an OpenPipeline matcher (allowed: matchesValue, matchesPhrase, isNull, isNotNull, duration).`,
+          message: `${p.id}: function ${fn}() is not allowed in an OpenPipeline matcher (allowed: ${ALLOWED_IN_MATCHER}).`,
         });
       }
     }

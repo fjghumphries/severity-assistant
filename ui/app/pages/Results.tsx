@@ -1,22 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 import { useDql } from "@dynatrace-sdk/react-hooks";
-import { Flex, Surface } from "@dynatrace/strato-components/layouts";
+import { Flex } from "@dynatrace/strato-components/layouts";
 import { Heading, Strong, Text } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Select, ToggleButtonGroup } from "@dynatrace/strato-components/forms";
 import { ProgressCircle } from "@dynatrace/strato-components/content";
-import {
-  CategoricalBarChart,
-  TimeseriesChart,
-} from "@dynatrace/strato-components/charts";
-import { Sheet } from "@dynatrace/strato-components/overlays";
-import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 
-import { SeverityBadge, severityText } from "../components/SeverityBadge";
+import { severityText } from "../components/SeverityBadge";
 import { KpiCard } from "../components/KpiCard";
-import { SeverityFlowChart } from "../components/SeverityFlow";
 import {
   useAllProfilesScope,
   useEffectiveRegistry,
@@ -28,23 +21,20 @@ import { ExplainPanel } from "./rules/ExplainPanel";
 import { deriveEventCatalogue } from "../lib/queries/derive";
 import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
 import {
-  bySource,
   byDetector,
   classify,
-  DetectorRow,
   dimensionsWithLabels,
   Dimension,
-  eventNames,
   FILTER_DIMENSIONS,
   filterOptions,
   filterRows,
   Filters,
   normalizeRows,
+  OUTCOME_LABEL,
   splitBy,
   timeSeriesBy,
   toDiscoveryRows,
   totals,
-  transitions,
   onlyPipeline,
   withPipelineLabels,
 } from "../lib/monitor/derive";
@@ -63,40 +53,21 @@ import { Notice } from "../components/Notice";
 import { simulate } from "../lib/simulate/simulate";
 import { DISCOVERY_WINDOWS, DiscoveryWindow } from "../lib/types/discovery";
 import { AppTable } from "../components/AppTable";
-
-type Open =
-  "total" | "processed" | "modified" | "unmatched" | "simulated" | null;
-
-const SHEET_TITLES: Record<Exclude<Open, null>, string> = {
-  total: "Event names by volume",
-  processed: "What decided the severity",
-  modified: "Severity changes made by the app",
-  unmatched: "Event names no rule matched",
-  simulated: "What the current rules would change",
-};
-
-const detectorColumns: DataTableColumnDef<DetectorRow>[] = [
-  { id: "detector", header: "Anomaly detector", accessor: "detector" },
-  {
-    id: "events",
-    header: "Events",
-    accessor: "events",
-    columnType: "meterbar",
-    config: { max: "data-max" },
-  },
-  { id: "processed", header: "Processed", accessor: "processed" },
-  { id: "modified", header: "Modified", accessor: "modified" },
-  { id: "unmatched", header: "No rule matched", accessor: "unmatched" },
-];
+import { detectorColumns } from "./results/columns";
+import {
+  SeverityFlowCard,
+  SplitChartCard,
+  TimeCharts,
+  type ColourBy,
+} from "./results/ResultsCharts";
+import { DrilldownSheet, type DrilldownKind } from "./results/DrilldownSheet";
+import { ResultsFilters, type FilterOption } from "./results/ResultsFilters";
 
 const SEVERITY_SERIES = (r: MonitorRow) =>
   severityText(r["event.severity"] ?? null);
-const CLASS_SERIES = (r: MonitorRow) =>
-  ({
-    modified: "Modified by the app",
-    unchanged: "Processed, unchanged",
-    unprocessed: "Not processed",
-  })[classify(r)];
+const OUTCOME_SERIES = (r: MonitorRow) => OUTCOME_LABEL[classify(r)];
+const PIPELINE_SERIES = (r: MonitorRow) =>
+  r.pipelineLabel ?? "(no pipeline recorded)";
 
 /**
  * Events: monitoring of the events themselves -- how many, when, for which detector and
@@ -106,7 +77,7 @@ const CLASS_SERIES = (r: MonitorRow) =>
 export const Results = () => {
   const [window, setWindow] = useState<DiscoveryWindow>("24h");
   const [dim, setDim] = useState<Dimension>("bu");
-  const [open, setOpen] = useState<Open>(null);
+  const [open, setOpen] = useState<DrilldownKind | null>(null);
   const [filters, setFilters] = useState<Filters>({});
   // "profile": only events this profile's pipeline processed. "all": every event, so the
   // pipelines can be told apart.
@@ -120,7 +91,7 @@ export const Results = () => {
   useEffect(() => {
     setScope(allProfiles ? "all" : "profile");
   }, [allProfiles]);
-  const [colourBy, setColourBy] = useState<"outcome" | "pipeline">("outcome");
+  const [colourBy, setColourBy] = useState<ColourBy>("outcome");
 
   const { registry, isLoading: registryLoading } = useRegistry();
   const dims = useMemo(
@@ -174,7 +145,7 @@ export const Results = () => {
     () => filterRows(allRows, filters, detectorName),
     [allRows, filters, detectorName],
   );
-  const filterOpts = useMemo(
+  const filterOpts = useMemo<FilterOption[]>(
     () =>
       FILTER_DIMENSIONS.map((d) => ({
         dim: d,
@@ -191,18 +162,15 @@ export const Results = () => {
     () => timeSeriesBy(rows, bucketMs, SEVERITY_SERIES),
     [rows, bucketMs],
   );
-  const byClass = useMemo(
-    () => timeSeriesBy(rows, bucketMs, CLASS_SERIES),
-    [rows, bucketMs],
-  );
-  const byPipelineSeries = useMemo(
+  // Only the second series that is shown on screen is computed.
+  const bySecond = useMemo(
     () =>
       timeSeriesBy(
         rows,
         bucketMs,
-        (r) => r.pipelineLabel ?? "(no pipeline recorded)",
+        scope === "all" ? PIPELINE_SERIES : OUTCOME_SERIES,
       ),
-    [rows, bucketMs],
+    [rows, bucketMs, scope],
   );
   // Colouring by pipeline only means something when more than one is on screen.
   const colouring = scope === "all" ? colourBy : "outcome";
@@ -213,9 +181,7 @@ export const Results = () => {
         dim,
         detectorName,
         12,
-        colouring === "pipeline"
-          ? (r) => r.pipelineLabel ?? "(no pipeline recorded)"
-          : undefined,
+        colouring === "pipeline" ? PIPELINE_SERIES : undefined,
       ),
     [rows, dim, detectorName, colouring],
   );
@@ -231,13 +197,12 @@ export const Results = () => {
     [explainRows],
   );
   const { detectors: explainDetectors } = useAnomalyDetectors();
-  const sim = useMemo(
-    () =>
-      registry && rows.length > 0
-        ? simulate(toDiscoveryRows(rows), rules, registry)
-        : null,
-    [rows, rules, registry],
-  );
+  const sim = useMemo(() => {
+    if (!registry || rows.length === 0) return null;
+    // With no filter and every pipeline on show, `rows` is the very list Explain already collapsed.
+    const input = rows === everyRow ? explainRows : toDiscoveryRows(rows);
+    return simulate(input, rules, registry);
+  }, [rows, everyRow, explainRows, rules, registry]);
 
   const dimLabel = dims.find((d) => d.value === dim)?.label ?? "";
   const truncated = allRows.length >= MONITOR_ROW_LIMIT;
@@ -366,39 +331,15 @@ export const Results = () => {
             </Text>
           )}
 
-          <Flex gap={12} flexWrap="wrap" alignItems="flex-end">
-            {filterOpts.map((f) => (
-              <Flex
-                key={f.dim}
-                flexDirection="column"
-                gap={4}
-                style={{ minWidth: 180 }}
-              >
-                <Text>{f.label}</Text>
-                <Select
-                  multiple
-                  clearable
-                  value={filters[f.dim] ?? []}
-                  onChange={(v: string[]) =>
-                    setFilters((prev) => ({ ...prev, [f.dim]: v }))
-                  }
-                >
-                  <Select.Content>
-                    {f.options.map((o) => (
-                      <Select.Option key={o.value} value={o.value}>
-                        {o.value} ({o.count})
-                      </Select.Option>
-                    ))}
-                  </Select.Content>
-                </Select>
-              </Flex>
-            ))}
-            {filtersActive && (
-              <Button variant="emphasized" onClick={() => setFilters({})}>
-                Clear filters
-              </Button>
-            )}
-          </Flex>
+          <ResultsFilters
+            options={filterOpts}
+            filters={filters}
+            onChange={(dim, values) =>
+              setFilters((prev) => ({ ...prev, [dim]: values }))
+            }
+            onClear={() => setFilters({})}
+            active={filtersActive}
+          />
 
           <Flex gap={16} flexWrap="wrap">
             <KpiCard
@@ -443,93 +384,24 @@ export const Results = () => {
             )}
           </Flex>
 
-          <Flex gap={16} flexWrap="wrap">
-            <Surface padding={24} style={{ flex: 1, minWidth: 420 }}>
-              <Flex flexDirection="column" gap={8}>
-                <Heading level={4}>Events over time, by severity</Heading>
-                <TimeseriesChart
-                  data={bySeverity}
-                  variant="area"
-                  height={260}
-                />
-              </Flex>
-            </Surface>
-            <Surface padding={24} style={{ flex: 1, minWidth: 420 }}>
-              <Flex flexDirection="column" gap={8}>
-                <Heading level={4}>
-                  {scope === "all"
-                    ? "Events over time, by pipeline"
-                    : "Events over time, by what the app did"}
-                </Heading>
-                <TimeseriesChart
-                  data={scope === "all" ? byPipelineSeries : byClass}
-                  variant="area"
-                  height={260}
-                />
-              </Flex>
-            </Surface>
-          </Flex>
+          <TimeCharts
+            bySeverity={bySeverity}
+            second={bySecond}
+            allPipelines={scope === "all"}
+          />
 
-          <Surface padding={24}>
-            <Flex flexDirection="column" gap={8}>
-              <Heading level={4}>How severities change</Heading>
-              <Text textStyle="small">
-                Events the app processed: the severity they arrived with, what
-                decided the new one, and what they ended with.
-              </Text>
-              <SeverityFlowChart flow={flow} />
-            </Flex>
-          </Surface>
+          <SeverityFlowCard flow={flow} />
 
-          <Surface padding={24}>
-            <Flex flexDirection="column" gap={8}>
-              <Flex
-                justifyContent="space-between"
-                alignItems="center"
-                flexWrap="wrap"
-                gap={8}
-              >
-                <Heading level={4}>Events split by {dimLabel}</Heading>
-                <Flex alignItems="center" gap={8}>
-                  {scope === "all" && (
-                    <Select
-                      value={colourBy}
-                      onChange={(v) => v && setColourBy(v)}
-                    >
-                      <Select.Content>
-                        <Select.Option value="outcome">
-                          Colour by what the app did
-                        </Select.Option>
-                        <Select.Option value="pipeline">
-                          Colour by pipeline
-                        </Select.Option>
-                      </Select.Content>
-                    </Select>
-                  )}
-                  <Select value={dim} onChange={(v) => v && setDim(v)}>
-                    <Select.Content>
-                      {dims.map((d) => (
-                        <Select.Option key={d.value} value={d.value}>
-                          {d.label}
-                        </Select.Option>
-                      ))}
-                    </Select.Content>
-                  </Select>
-                </Flex>
-              </Flex>
-              <CategoricalBarChart
-                data={split.map((s) => ({
-                  category: s.category,
-                  value: s.segments,
-                }))}
-                // Strato's new XY-based bar renderer (feature flag "categoricalBarToXY") throws
-                // "scale.bandwidth is not a function" on stacked bars; the legacy renderer is fine.
-                __useXYAdoption={false}
-                groupMode="stacked"
-                height={320}
-              />
-            </Flex>
-          </Surface>
+          <SplitChartCard
+            split={split}
+            dim={dim}
+            dims={dims}
+            dimLabel={dimLabel}
+            onDimChange={setDim}
+            allPipelines={scope === "all"}
+            colourBy={colourBy}
+            onColourByChange={setColourBy}
+          />
 
           <Flex flexDirection="column" gap={8}>
             <Heading level={4}>By anomaly detector</Heading>
@@ -561,149 +433,12 @@ export const Results = () => {
           />
         ))}
 
-      <Sheet
-        title={open ? SHEET_TITLES[open] : ""}
-        show={open !== null}
-        onDismiss={() => setOpen(null)}
-        actions={
-          <Button variant="emphasized" onClick={() => setOpen(null)}>
-            Close
-          </Button>
-        }
-      >
-        <Flex flexDirection="column" gap={16}>
-          {open === "total" && (
-            <AppTable
-              data={eventNames(rows)}
-              columns={[
-                {
-                  id: "eventName",
-                  header: "Event name",
-                  accessor: "eventName",
-                },
-                {
-                  id: "events",
-                  header: "Events",
-                  accessor: "events",
-                  columnType: "meterbar",
-                  config: { max: "data-max" },
-                },
-              ]}
-              sortable
-              fullWidth
-            />
-          )}
-          {open === "processed" && (
-            <AppTable
-              data={bySource(rows)}
-              columns={[
-                { id: "source", header: "Decided by", accessor: "source" },
-                {
-                  id: "events",
-                  header: "Events",
-                  accessor: "events",
-                  columnType: "meterbar",
-                  config: { max: "data-max" },
-                },
-              ]}
-              fullWidth
-            />
-          )}
-          {open === "modified" && (
-            <AppTable
-              data={transitions(rows)}
-              columns={[
-                {
-                  id: "from",
-                  header: "Arrived as",
-                  accessor: (row) => row.from ?? "",
-                  cell: ({ rowData }) => (
-                    <SeverityBadge severity={rowData.from} />
-                  ),
-                },
-                {
-                  id: "to",
-                  header: "Set to",
-                  accessor: (row) => row.to ?? "",
-                  cell: ({ rowData }) => (
-                    <SeverityBadge severity={rowData.to} />
-                  ),
-                },
-                { id: "events", header: "Events", accessor: "events" },
-              ]}
-              sortable
-              fullWidth
-            />
-          )}
-          {open === "unmatched" && (
-            <AppTable
-              data={eventNames(rows, true)}
-              columns={[
-                {
-                  id: "eventName",
-                  header: "Event name",
-                  accessor: "eventName",
-                },
-                { id: "events", header: "Events", accessor: "events" },
-              ]}
-              sortable
-              fullWidth
-            />
-          )}
-          {open === "simulated" && sim && (
-            <>
-              <Text>
-                {sim.changedEvents} of {sim.totalEvents} events would get a
-                different severity ({sim.matchedEvents} matched a rule).
-                Event-level only: a problem takes the most severe of its events.
-              </Text>
-              <AppTable
-                data={sim.transitions.map((x) => ({
-                  from: x.from,
-                  to: x.to,
-                  events: x.count,
-                }))}
-                columns={[
-                  {
-                    id: "from",
-                    header: "Today",
-                    accessor: (row) => row.from ?? "",
-                    cell: ({ rowData }) => (
-                      <SeverityBadge severity={rowData.from} />
-                    ),
-                  },
-                  {
-                    id: "to",
-                    header: "With current rules",
-                    accessor: (row) => row.to ?? "",
-                    cell: ({ rowData }) => (
-                      <SeverityBadge severity={rowData.to} />
-                    ),
-                  },
-                  { id: "events", header: "Events", accessor: "events" },
-                ]}
-                sortable
-                fullWidth
-              />
-              {sim.skippedRules.length > 0 && (
-                <>
-                  <Heading level={4}>
-                    Rules not simulated ({sim.skippedRules.length})
-                  </Heading>
-                  <AppTable
-                    data={sim.skippedRules}
-                    columns={[
-                      { id: "name", header: "Rule", accessor: "name" },
-                      { id: "reason", header: "Why", accessor: "reason" },
-                    ]}
-                    fullWidth
-                  />
-                </>
-              )}
-            </>
-          )}
-        </Flex>
-      </Sheet>
+      <DrilldownSheet
+        open={open}
+        onClose={() => setOpen(null)}
+        rows={rows}
+        sim={sim}
+      />
     </Flex>
   );
 };

@@ -20,6 +20,7 @@ import { type DataTableColumnDef } from "@dynatrace/strato-components/tables";
 import type { EventCatalogueEntry } from "../../lib/queries/derive";
 import { AppTable } from "../../components/AppTable";
 import {
+  EVENT_NAME_MATCHES,
   eventNameMatches,
   eventTargetKey,
   MATCH_LABEL,
@@ -164,6 +165,7 @@ export const EventPickerModal = ({
           <Flex flexDirection="column" gap={8}>
             <Strong>Patterns (last 2 hours)</Strong>
             {patterns.map((p) => {
+              const { detectorId } = p;
               const inUse = usedTargets.has(
                 eventTargetKey({
                   event_name: p.prefix,
@@ -184,8 +186,8 @@ export const EventPickerModal = ({
                     <span title={`For example "${p.examples[0]}"`}>
                       <Text textStyle="small">
                         {p.names} names, {p.occurrences} events
-                        {p.detectorId !== null && onUseDetector
-                          ? `, all from detector ${detectorLabel?.(p.detectorId) ?? "(unnamed)"}`
+                        {detectorId !== null && onUseDetector
+                          ? `, all from detector ${detectorLabel?.(detectorId) ?? "(unnamed)"}`
                           : ""}
                       </Text>
                     </span>
@@ -195,11 +197,11 @@ export const EventPickerModal = ({
                       Already targeted
                     </Chip>
                   ) : null}
-                  {p.detectorId !== null && onUseDetector && (
+                  {detectorId !== null && onUseDetector && (
                     <Button
                       variant="accent"
                       color="primary"
-                      onClick={() => onUseDetector(p.detectorId as string)}
+                      onClick={() => onUseDetector(detectorId)}
                     >
                       Match on the detector
                     </Button>
@@ -302,13 +304,11 @@ export const EventNameField = ({
           value={match}
           onChange={(v) => v && setMatch(v as EventNameMatch)}
         >
-          {(["exact", "startsWith", "contains"] as EventNameMatch[]).map(
-            (m) => (
-              <ToggleButtonGroup.Item key={m} value={m}>
-                {MATCH_LABEL[m]}
-              </ToggleButtonGroup.Item>
-            ),
-          )}
+          {EVENT_NAME_MATCHES.map((m) => (
+            <ToggleButtonGroup.Item key={m} value={m}>
+              {MATCH_LABEL[m]}
+            </ToggleButtonGroup.Item>
+          ))}
         </ToggleButtonGroup>
         <HelpTip>
           Use &quot;Starts with&quot; or &quot;Contains&quot; when the name has

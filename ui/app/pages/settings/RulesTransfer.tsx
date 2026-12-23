@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import { errorText } from "../../lib/errorText";
+import React, { useState } from "react";
 import { stateClient } from "@dynatrace-sdk/client-state";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
@@ -10,6 +11,9 @@ import {
 import { Select } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
 
+import { FilePicker } from "../../components/FilePicker";
+
+import { downloadTextFile } from "../../lib/backup/backupFile";
 import {
   type ImportMode,
   makeRulesExport,
@@ -35,17 +39,6 @@ async function readRegistryNow(fallback: RoleRegistry): Promise<RoleRegistry> {
   }
 }
 
-function download(text: string, name: string): void {
-  const url = URL.createObjectURL(
-    new Blob([text], { type: "application/json" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 /**
  * Export and import of the app's own settings: labels, teams and rules. The file is the source,
  * not compiled output, so it can be restored or carried to another tenant. Importing only writes
@@ -53,7 +46,6 @@ function download(text: string, name: string): void {
  */
 export const RulesTransfer = () => {
   const { registry } = useRegistry();
-  const fileRef = useRef<HTMLInputElement>(null);
   const [parsed, setParsed] = useState<ParsedImport | null>(null);
   const [fileName, setFileName] = useState("");
   const [mode, setMode] = useState<ImportMode>("merge");
@@ -71,7 +63,7 @@ export const RulesTransfer = () => {
       const byProfile: Record<string, Rule[]> = {};
       for (const p of all) byProfile[p.profileId] = p.rules;
       const file = makeRulesExport(registry, byProfile);
-      download(
+      downloadTextFile(
         JSON.stringify(file, null, 2),
         rulesExportFileName(file.createdAt),
       );
@@ -81,7 +73,7 @@ export const RulesTransfer = () => {
         text: `Exported ${n} rules from ${all.length} teams.`,
       });
     } catch (e) {
-      setMessage({ ok: false, text: (e as Error).message });
+      setMessage({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }
@@ -95,7 +87,7 @@ export const RulesTransfer = () => {
       setFileName(file.name);
     } catch (e) {
       setParsed(null);
-      setMessage({ ok: false, text: (e as Error).message });
+      setMessage({ ok: false, text: errorText(e) });
     }
   };
 
@@ -133,7 +125,7 @@ export const RulesTransfer = () => {
       });
       setParsed(null);
     } catch (e) {
-      setMessage({ ok: false, text: (e as Error).message });
+      setMessage({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }
@@ -151,16 +143,6 @@ export const RulesTransfer = () => {
         a copy, move them to another tenant or track changes in version control.
         Importing never publishes anything by itself.
       </Paragraph>
-      <input
-        ref={fileRef}
-        type="file"
-        accept=".json,application/json"
-        style={{ display: "none" }}
-        onChange={(e) => {
-          void onFile(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
       <Flex gap={8}>
         <Button
           variant="emphasized"
@@ -169,13 +151,11 @@ export const RulesTransfer = () => {
         >
           Export rules...
         </Button>
-        <Button
-          variant="emphasized"
+        <FilePicker
           disabled={busy}
-          onClick={() => fileRef.current?.click()}
-        >
-          Import rules from a file...
-        </Button>
+          onFile={(f) => void onFile(f)}
+          label="Import rules from a file..."
+        />
       </Flex>
 
       {parsed && (

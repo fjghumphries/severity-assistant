@@ -6,6 +6,7 @@ import {
   detectorIsDisabled,
   detectorStatus,
   disabledDetectorRules,
+  indexDetectors,
   staleDetectorRules,
 } from "./staleDetectors";
 
@@ -91,5 +92,32 @@ describe("disabled detectors", () => {
     expect(
       disabledDetectorRules(rules, list, true).map((r) => r.rule_id),
     ).toEqual(["r-off"]);
+  });
+});
+
+describe("indexed detectors", () => {
+  const list = [
+    { objectId: "d1", name: "First", enabled: false },
+    { objectId: "d1", name: "Duplicate", enabled: true },
+    { objectId: "d2", name: "Other" },
+  ];
+  const index = indexDetectors(list);
+
+  it("answers like the plain list, including the first entry for a repeated id", () => {
+    for (const id of ["d1", "d2", "gone"]) {
+      for (const readable of [true, false]) {
+        expect(detectorStatus(id, index, readable)).toBe(
+          detectorStatus(id, list, readable),
+        );
+        expect(detectorDisplayName(id, index, readable)).toBe(
+          detectorDisplayName(id, list, readable),
+        );
+        expect(detectorIsDisabled(id, index, readable)).toBe(
+          detectorIsDisabled(id, list, readable),
+        );
+      }
+    }
+    expect(detectorDisplayName("d1", index, true)).toBe("First");
+    expect(detectorIsDisabled("d1", index, true)).toBe(true);
   });
 });

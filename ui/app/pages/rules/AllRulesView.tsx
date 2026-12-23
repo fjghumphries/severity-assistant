@@ -18,6 +18,7 @@ import { KpiCard } from "../../components/KpiCard";
 import { QuickTabs } from "../../components/QuickTabs";
 import { PageHeader } from "../../components/PageHeader";
 import { RuleSeverity, severityText } from "../../components/SeverityBadge";
+import { SEVERITY_LEVELS } from "../../lib/severity";
 import {
   readStrings,
   readText,
@@ -29,7 +30,7 @@ import {
   useSharedRegistry,
 } from "../../lib/config/ProfileContext";
 import { profileColor } from "../../lib/config/profileColor";
-import { useAllRules } from "../../lib/config/useAllRules";
+import { useFleetData } from "../../lib/config/FleetData";
 import { useAnomalyDetectors } from "../../lib/queries/useAnomalyDetectors";
 import {
   BY_VALUE,
@@ -45,7 +46,7 @@ import {
   type RuleFilters,
   type RuleRow,
 } from "../../lib/fleet/fleet";
-import { useDetectorNameLookup } from "./shared";
+import { useDetectorNameLookup } from "../../lib/queries/useDetectorNameLookup";
 import { Notice } from "../../components/Notice";
 
 /**
@@ -62,7 +63,7 @@ export const AllRulesView = ({
 }) => {
   const { registry, isLoading, isError, error } = useSharedRegistry();
   const { profiles } = useProfiles();
-  const { data } = useAllRules(registry);
+  const { rules: data } = useFleetData();
   const {
     detectors,
     isLoading: detectorsLoading,
@@ -198,7 +199,7 @@ export const AllRulesView = ({
     );
   }
 
-  const exceptions = rows.filter((r) => r.kind === "exception").length;
+  const exceptions = kpis.exceptions;
 
   return (
     <Flex flexDirection="column" padding={24} gap={16}>
@@ -303,7 +304,7 @@ export const AllRulesView = ({
           { value: "any", label: "Any event" },
         ])}
         {selectFilterItem("severities", "Severity", [
-          ...["1", "2", "3", "4", "5"].map((s) => ({
+          ...SEVERITY_LEVELS.map((s) => ({
             value: s,
             label: severityText(s),
           })),

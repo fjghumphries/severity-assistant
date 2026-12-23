@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from "react";
+import React, { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
@@ -29,9 +29,7 @@ export const RulesScreen = () => {
     setParams({}, { replace: true });
   }, [requested, setAllProfiles, setParams]);
 
-  const edit = useCallback((id: string) => setProfileId(id), [setProfileId]);
-
-  if (allProfiles) return <AllRulesView onEdit={edit} />;
+  if (allProfiles) return <AllRulesView onEdit={setProfileId} />;
 
   return (
     <Flex flexDirection="column">

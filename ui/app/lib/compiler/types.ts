@@ -4,6 +4,7 @@
  */
 
 import type { ValidationIssue } from "../config/validateRule";
+import type { TargetFamily } from "./keys";
 
 export type ProcessorType = "dql" | "inlineLookup" | "securityContext";
 
@@ -53,16 +54,6 @@ export interface PipelineValue {
   securityContext?: PipelineStage;
 }
 
-/**
- * Reserved for future write-path concerns (e.g. a foreign-processor preservation mode, D11) --
- * empty today because this compiler only ever emits the app's own `sevassist_`-prefixed
- * processors; reconciling them with whatever else lives in the pipeline is Phase 4 deploy-path
- * work, out of scope here. Kept as an explicit third parameter so `compile`'s signature matches
- * docs/04 (`compile(rules, registry, opts)`) and does not need to change shape later.
- */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface CompilerOptions {}
-
 export interface CompileStats {
   processorCount: number;
   /** Tracked as its own budget axis from D20 onward -- exceptions no longer compress the way
@@ -76,7 +67,7 @@ export interface CompileStats {
   /** Rules stored as lookup entries (event-name and detector rules with a fixed severity). */
   lookupEntryCount: number;
   /** The keys that take the most room in the lookup tables, longest first (at most 3). */
-  longestLookupKeys: { key: string; family: "EVT" | "DET"; chars: number }[];
+  longestLookupKeys: { key: string; family: TargetFamily; chars: number }[];
 }
 
 export type CompileResult =

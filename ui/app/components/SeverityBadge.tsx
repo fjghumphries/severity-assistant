@@ -5,15 +5,7 @@ import { Text } from "@dynatrace/strato-components/typography";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 
 import { allBoundsSet, parseBounds } from "../lib/rules/bounds";
-
-/** 1 is the most severe. */
-const SEVERITY: Record<string, { label: string }> = {
-  "1": { label: "1 Critical" },
-  "2": { label: "2 Major" },
-  "3": { label: "3 Minor" },
-  "4": { label: "4 Warning" },
-  "5": { label: "5 Information" },
-};
+import { SEVERITY_NAME, severityLabel } from "../lib/severity";
 
 /** One hue per level, running from hot to cool: red for Critical, orange for Major, yellow for
  * Minor, blue for Warning and grey for Information. Only Critical is red, so a list is not a wall
@@ -77,17 +69,8 @@ const SeverityPill = ({
   );
 };
 
-/** The level names alone, without the number. */
-export const SEVERITY_NAME: Record<string, string> = {
-  "1": "Critical",
-  "2": "Major",
-  "3": "Minor",
-  "4": "Warning",
-  "5": "Information",
-};
-
 export const severityText = (severity: string | null | undefined): string =>
-  severity ? (SEVERITY[severity]?.label ?? `Severity ${severity}`) : "Not set";
+  severity ? (severityLabel(severity) ?? `Severity ${severity}`) : "Not set";
 
 /**
  * One severity, as a pill. `null`/absent renders as a quiet "Not set" rather than a
@@ -99,9 +82,10 @@ export const SeverityBadge = ({
   severity: string | null | undefined;
 }) => {
   if (!severity) return <Text>Not set</Text>;
-  const known = SEVERITY[severity];
   return (
-    <SeverityPill severity={severity}>{known?.label ?? severity}</SeverityPill>
+    <SeverityPill severity={severity}>
+      {severityLabel(severity) ?? severity}
+    </SeverityPill>
   );
 };
 
@@ -119,21 +103,6 @@ export const SeverityValueChip = ({
   <span title={title}>
     <SeverityPill severity={severity}>{children}</SeverityPill>
   </span>
-);
-
-/** Before -> after, for a diff or a simulated change. */
-export const SeverityChange = ({
-  from,
-  to,
-}: {
-  from: string | null | undefined;
-  to: string | null | undefined;
-}) => (
-  <Flex alignItems="center" gap={4}>
-    <SeverityBadge severity={from} />
-    <Text>&rarr;</Text>
-    <SeverityBadge severity={to} />
-  </Flex>
 );
 
 /**

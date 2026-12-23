@@ -67,4 +67,14 @@ describe("matcherProblems", () => {
     );
     expect(matcherProblems('event.name=="contains(x)"')).toEqual([]);
   });
+
+  it("lists every allowed function, including iAny, in the message", () => {
+    const [problem] = matcherProblems('contains(event.name, "x")');
+    expect(problem).toContain(
+      "allowed: matchesPhrase, matchesValue, isNull, isNotNull, duration, iAny",
+    );
+    expect(
+      checkProcessorSyntax([proc('contains(event.name, "x")')])[0].message,
+    ).toContain("iAny)");
+  });
 });

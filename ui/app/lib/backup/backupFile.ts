@@ -103,21 +103,16 @@ export function backupFileName(
 
 /** Triggers a browser download so the backup lives outside the tenant. */
 export function downloadBackup(backup: BackupFile): void {
-  const blob = new Blob([JSON.stringify(backup, null, 2)], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = backupFileName(
-    backup.kind,
-    backup.createdAt,
-    typeof backup.value.customId === "string"
-      ? backup.value.customId
-      : undefined,
+  downloadTextFile(
+    JSON.stringify(backup, null, 2),
+    backupFileName(
+      backup.kind,
+      backup.createdAt,
+      typeof backup.value.customId === "string"
+        ? backup.value.customId
+        : undefined,
+    ),
   );
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 /** Saves any text as a file on the user's computer (a browser download). */

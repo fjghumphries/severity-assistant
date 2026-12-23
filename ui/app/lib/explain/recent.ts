@@ -6,10 +6,10 @@
  */
 
 import type { DiscoveryRow } from "../types/discovery";
-import type { RoleRegistry } from "../types/registry";
+import { usableRoles, type RoleRegistry } from "../types/registry";
 import type { Rule } from "../types/rule";
 import { explain, type ExplainSource } from "./explain";
-import { columnFor } from "./values";
+import { roleColumns } from "./values";
 
 export interface RecentOutcome {
   key: string;
@@ -35,9 +35,12 @@ export function explainRecentEvents(
   registry: RoleRegistry,
   limit = 60,
 ): RecentOutcome[] {
-  const usable = registry.roles.filter(
-    (r) => r.enabled && r.cardinality === "single",
-  );
+  const usable = usableRoles(registry.roles);
+  const columnOf = roleColumns(registry);
+  const usableColumns = usable.map((r) => ({
+    role: r.role,
+    column: columnOf(r.role),
+  }));
   const groups = new Map<
     string,
     {
@@ -50,9 +53,8 @@ export function explainRecentEvents(
   >();
   for (const row of rows) {
     const labels: Record<string, string> = {};
-    for (const role of usable) {
-      const column = columnFor(registry, role.role);
-      labels[role.role] = (column ? row[column] : "") ?? "";
+    for (const { role, column } of usableColumns) {
+      labels[role] = (column ? row[column] : "") ?? "";
     }
     const detector = row.detector ? row.detector : null;
     const key = [

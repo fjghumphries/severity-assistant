@@ -17,10 +17,10 @@ import { useRegistry } from "../lib/config/useRegistry";
 import { useDiscovery } from "../lib/queries/useDiscovery";
 import { deriveEventCatalogue } from "../lib/queries/derive";
 import { useAnomalyDetectors } from "../lib/queries/useAnomalyDetectors";
+import { useDetectorNameLookup } from "../lib/queries/useDetectorNameLookup";
 import { simulate } from "../lib/simulate/simulate";
 import { isException, Rule } from "../lib/types/rule";
 import { RulesTree } from "./rules/RulesTree";
-import { useDetectorNameLookup } from "./rules/shared";
 import {
   disabledDetectorRules,
   staleDetectorRules,
@@ -29,15 +29,9 @@ import { DisabledDetectorNotice } from "./rules/DisabledDetectorNotice";
 import { Notice } from "../components/Notice";
 
 /**
- * Rules tab (D19): split into a **Defaults** sub-tab (target-only rules, zero role conditions)
- * and an **Exceptions** sub-tab (role-conditioned overrides with explicit order, D20). Both
- * screens read and write the same `Rule[]` array under the same App State key -- this is a UI
- * split by condition count, not a second store (docs/03 Part 6). Data loading (rules, registry,
- * event discovery, anomaly detectors) happens once here and is passed down, so switching tabs
- * doesn't re-fetch anything.
- *
- * Step 2 of the flow: the summary tiles show what is configured and how much of the recent event
- * traffic the rules touch, and the banner points at Step 3 (Pipeline) where they take effect.
+ * One profile's rules (D19/D20): one row per event or detector, its exceptions nested under it,
+ * all in the same `Rule[]` array under the profile's App State key. Data loading (rules, registry,
+ * event discovery, anomaly detectors) happens once here and is passed down.
  */
 export const Rules = () => {
   const {
@@ -70,11 +64,13 @@ export const Rules = () => {
   } = useAnomalyDetectors();
   const detectorsReadable = !detectorsLoading && detectorsError === undefined;
   const detectorName = useDetectorNameLookup(detectors, detectorsReadable);
-  const staleRules = staleDetectorRules(rules, detectors, detectorsReadable);
-  const disabledRules = disabledDetectorRules(
-    rules,
-    detectors,
-    detectorsReadable,
+  const staleRules = useMemo(
+    () => staleDetectorRules(rules, detectors, detectorsReadable),
+    [rules, detectors, detectorsReadable],
+  );
+  const disabledRules = useMemo(
+    () => disabledDetectorRules(rules, detectors, detectorsReadable),
+    [rules, detectors, detectorsReadable],
   );
 
   const counts = useMemo(() => {
@@ -220,6 +216,7 @@ export const Rules = () => {
         registry={registry}
         detectorName={detectorName}
         eventCatalogue={eventCatalogue}
+        discoveryColumns={discoveryCols}
         detectors={detectors}
         detectorsReadable={detectorsReadable}
         persist={persist}

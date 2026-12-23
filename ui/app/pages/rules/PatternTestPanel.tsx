@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errorText";
 import React, { useEffect, useState } from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
@@ -95,9 +96,7 @@ export const PatternTestPanel = ({
         setSample(latest);
       }
     } catch (e) {
-      setFetchNote(
-        `Could not read a recent event: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      setFetchNote(`Could not read a recent event: ${errorText(e)}`);
     } finally {
       setFetching(false);
     }

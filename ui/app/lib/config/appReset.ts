@@ -1,5 +1,7 @@
+import { errorText } from "../errorText";
 import { stateClient } from "@dynatrace-sdk/client-state";
 
+import { isMissingKey } from "./appStateErrors";
 import { DEFAULT_PROFILE_ID, rulesKeyFor } from "./profiles";
 import { REGISTRY_STATE_KEY } from "./useRegistry";
 
@@ -11,9 +13,6 @@ export interface ResetOutcome {
   /** Keys that could be neither deleted nor emptied. */
   failed: { key: string; message: string }[];
 }
-
-const isMissingKey = (e: unknown): boolean =>
-  /unknown key|not found/i.test((e as Error)?.message ?? "");
 
 /** Every App State key the app owns: the shared settings plus one rule set per profile. */
 export function appStateKeys(profileIds: string[]): string[] {
@@ -64,7 +63,7 @@ export async function resetAppState(
       } catch (e2) {
         outcome.failed.push({
           key,
-          message: e2 instanceof Error ? e2.message : String(e2),
+          message: errorText(e2),
         });
       }
     }

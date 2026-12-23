@@ -4,12 +4,12 @@
  * wording in the names the tenant produced and offers it as one "starts with" pattern. Pure.
  */
 
-export interface NameEntry {
-  eventName: string;
-  count: number;
-  /** The anomaly detectors the name came from, when known. */
-  detectorIds?: string[];
-}
+import type { EventCatalogueEntry } from "../queries/derive";
+
+export type NameEntry = Pick<
+  EventCatalogueEntry,
+  "eventName" | "count" | "detectorIds"
+>;
 
 export interface NamePattern {
   /** The shared text, ending at a word boundary, for a "starts with" rule. */

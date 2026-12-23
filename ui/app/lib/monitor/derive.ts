@@ -6,11 +6,29 @@
 import type { DiscoveryRow } from "../types/discovery";
 import type { MonitorRow } from "./query";
 
+/** Values worked out once per row at load, so the many passes over `rows` do not repeat them. Every
+ * reader falls back to computing them, so a plain `MonitorRow` (tests, other callers) still works. */
+interface RowCache {
+  /** What the app did to the event, see `classify`. */
+  cls?: EventClass;
+  /** `t` as epoch milliseconds. */
+  ts?: number;
+}
+
 /** DQL returns `count()` as a long, which can arrive as a string ("5"). `+=` on strings concatenates
  * silently and the charts then take their categorical-scale path and throw, so coerce once at load. */
 export function normalizeRows(rows: MonitorRow[]): MonitorRow[] {
-  return rows.map((r) => ({ ...r, c: Number(r.c) }));
+  return rows.map((r) => {
+    const cache: RowCache = {
+      cls: classifyRow(r),
+      ts: new Date(r.t).getTime(),
+    };
+    return { ...r, ...cache, c: Number(r.c) };
+  });
 }
+
+const rowTime = (r: MonitorRow & RowCache): number =>
+  r.ts ?? new Date(r.t).getTime();
 
 const PIPELINE_PREFIX = /^davis\.events:/;
 
@@ -50,7 +68,11 @@ export type EventClass = "modified" | "unchanged" | "unprocessed";
 
 /** An event is "processed" when the app's pipeline wrote its marker; "modified" when that changed
  * the severity it arrived with. */
-export function classify(row: MonitorRow): EventClass {
+export function classify(row: MonitorRow & RowCache): EventClass {
+  return row.cls ?? classifyRow(row);
+}
+
+function classifyRow(row: MonitorRow): EventClass {
   if (row["sa.source"] === null || row["sa.source"] === undefined)
     return "unprocessed";
   return (row["sa.original_severity"] ?? null) !==
@@ -59,11 +81,22 @@ export function classify(row: MonitorRow): EventClass {
     : "unchanged";
 }
 
-export interface Totals {
-  total: number;
+interface Counts {
   processed: number;
   modified: number;
   unmatched: number;
+}
+
+/** Adds one row's events to the processed / modified / unmatched counters. */
+function addCounts(into: Counts, r: MonitorRow): void {
+  const cls = classify(r);
+  if (cls !== "unprocessed") into.processed += r.c;
+  if (cls === "modified") into.modified += r.c;
+  if (r["sa.source"] === "unmatched") into.unmatched += r.c;
+}
+
+export interface Totals extends Counts {
+  total: number;
 }
 
 export function totals(rows: MonitorRow[]): Totals {
@@ -75,13 +108,25 @@ export function totals(rows: MonitorRow[]): Totals {
   };
   for (const r of rows) {
     t.total += r.c;
-    const cls = classify(r);
-    if (cls !== "unprocessed") t.processed += r.c;
-    if (cls === "modified") t.modified += r.c;
-    if (r["sa.source"] === "unmatched") t.unmatched += r.c;
+    addCounts(t, r);
   }
   return t;
 }
+
+/** Sum of `c` per key, most frequent first. A null key skips the row. */
+function tally(
+  rows: MonitorRow[],
+  keyOf: (r: MonitorRow) => string | null,
+): [string, number][] {
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    const k = keyOf(r);
+    if (k !== null) map.set(k, (map.get(k) ?? 0) + r.c);
+  }
+  return [...map.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+const NOT_DETECTOR_BASED = "(not detector-based)";
 
 export type Dimension =
   | "pipeline"
@@ -115,7 +160,7 @@ export function dimensionValue(
 ): string {
   switch (dim) {
     case "detector":
-      return row.detector ? detectorName(row.detector) : "(not detector-based)";
+      return row.detector ? detectorName(row.detector) : NOT_DETECTOR_BASED;
     case "pipeline":
       return row.pipelineLabel ?? (pipelineKey(row) || NOT_SET);
     case "severity":
@@ -186,16 +231,15 @@ export function timeSeriesBy(
   seriesOf: (r: MonitorRow) => string,
 ): Series[] {
   if (rows.length === 0) return [];
-  const starts = [...new Set(rows.map((r) => new Date(r.t).getTime()))].sort(
-    (a, b) => a - b,
-  );
-  const first = starts[0];
-  const last = starts[starts.length - 1];
+  let first = Infinity;
+  let last = -Infinity;
   const byName = new Map<string, Map<number, number>>();
   for (const r of rows) {
     const name = seriesOf(r);
     const m = byName.get(name) ?? new Map<number, number>();
-    const k = new Date(r.t).getTime();
+    const k = rowTime(r);
+    if (k < first) first = k;
+    if (k > last) last = k;
     m.set(k, (m.get(k) ?? 0) + r.c);
     byName.set(name, m);
   }
@@ -214,12 +258,9 @@ export function timeSeriesBy(
     });
 }
 
-export interface DetectorRow {
+export interface DetectorRow extends Counts {
   detector: string;
   events: number;
-  processed: number;
-  modified: number;
-  unmatched: number;
 }
 
 export function byDetector(
@@ -228,7 +269,7 @@ export function byDetector(
 ): DetectorRow[] {
   const map = new Map<string, DetectorRow>();
   for (const r of rows) {
-    const key = r.detector ? detectorName(r.detector) : "(not detector-based)";
+    const key = r.detector ? detectorName(r.detector) : NOT_DETECTOR_BASED;
     const e = map.get(key) ?? {
       detector: key,
       events: 0,
@@ -237,10 +278,7 @@ export function byDetector(
       unmatched: 0,
     };
     e.events += r.c;
-    const cls = classify(r);
-    if (cls !== "unprocessed") e.processed += r.c;
-    if (cls === "modified") e.modified += r.c;
-    if (r["sa.source"] === "unmatched") e.unmatched += r.c;
+    addCounts(e, r);
     map.set(key, e);
   }
   return [...map.values()].sort((a, b) => b.events - a.events);
@@ -278,14 +316,9 @@ export function eventNames(
   rows: MonitorRow[],
   onlyUnmatched = false,
 ): NameRow[] {
-  const map = new Map<string, number>();
-  for (const r of rows) {
-    if (onlyUnmatched && r["sa.source"] !== "unmatched") continue;
-    map.set(r["event.name"], (map.get(r["event.name"]) ?? 0) + r.c);
-  }
-  return [...map.entries()]
-    .map(([eventName, events]) => ({ eventName, events }))
-    .sort((a, b) => b.events - a.events);
+  return tally(rows, (r) =>
+    onlyUnmatched && r["sa.source"] !== "unmatched" ? null : r["event.name"],
+  ).map(([eventName, events]) => ({ eventName, events }));
 }
 
 export interface SourceRow {
@@ -294,14 +327,9 @@ export interface SourceRow {
 }
 
 export function bySource(rows: MonitorRow[]): SourceRow[] {
-  const map = new Map<string, number>();
-  for (const r of rows) {
-    const k = r["sa.source"] ?? "not processed by the app";
-    map.set(k, (map.get(k) ?? 0) + r.c);
-  }
-  return [...map.entries()]
-    .map(([source, events]) => ({ source, events }))
-    .sort((a, b) => b.events - a.events);
+  return tally(rows, (r) => r["sa.source"] ?? "not processed by the app").map(
+    ([source, events]) => ({ source, events }),
+  );
 }
 
 /** Collapses to the discovery shape so the existing simulator can answer "what would the current
@@ -358,14 +386,9 @@ export function filterOptions(
   dim: Dimension,
   detectorName: (id: string) => string,
 ): { value: string; count: number }[] {
-  const map = new Map<string, number>();
-  for (const r of rows) {
-    const k = dimensionValue(r, dim, detectorName);
-    map.set(k, (map.get(k) ?? 0) + r.c);
-  }
-  return [...map.entries()]
-    .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => b.count - a.count);
+  return tally(rows, (r) => dimensionValue(r, dim, detectorName)).map(
+    ([value, count]) => ({ value, count }),
+  );
 }
 
 /** Keeps rows matching every active filter (a dimension with no selection does not filter). */

@@ -17,7 +17,7 @@ import {
   type LegacyColumn,
   type RoleColumn,
 } from "../types/discovery";
-import { isProbeableField } from "./fillRate";
+import { isProbeableField } from "./dqlFields";
 
 export interface RoleColumnDef {
   /** The label (role id) the column answers for. */

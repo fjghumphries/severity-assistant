@@ -1,7 +1,7 @@
 import type { DiscoveryRow } from "../types/discovery";
 import { emptyRegistry, type RoleRegistry } from "../types/registry";
 import { emptyRule, setConditions } from "../types/rule";
-import { columnFor, labelValueOptions } from "./values";
+import { labelValueOptions, roleColumns } from "./values";
 
 const registry = (): RoleRegistry => ({
   ...emptyRegistry(),
@@ -124,6 +124,6 @@ describe("labelValueOptions", () => {
     );
     const out = labelValueOptions(rows, [rule], registry(), ["custom_1"], null);
     expect(out.custom_1).toEqual([{ value: "alpha", count: 0 }]);
-    expect(columnFor(registry(), "custom_1")).toBeUndefined();
+    expect(roleColumns(registry())("custom_1")).toBeUndefined();
   });
 });

@@ -6,6 +6,7 @@
  * tenant set up before profiles existed needs no migration and behaves exactly as before.
  */
 
+import { APP_NAME } from "../compiler/names";
 import type { Profile, RoleRegistry } from "../types/registry";
 
 export const DEFAULT_PROFILE_ID = "default";
@@ -13,9 +14,6 @@ export const DEFAULT_PROFILE_NAME = "Default";
 
 /** A Dynatrace tenant is limited to 100 profiles (each one is its own pipeline and route). */
 export const MAX_PROFILES = 100;
-
-/** Prefix of every route description the app writes: how its routes are recognised as managed. */
-export const MANAGED_PREFIX = "Severity Assistant";
 
 /** Rules of the default profile keep the original key; others are keyed by profile id. */
 export const DEFAULT_RULES_KEY = "severity-assistant.rules.v1";
@@ -103,8 +101,8 @@ export function effectiveRegistry(
     routeMatcher: catchAll ? "true" : p.routeMatcher,
     defaultSeverity: p.defaultSeverity,
     securityContext: p.securityContext,
-    pipelineDisplayName: `${MANAGED_PREFIX}: ${p.name} (generated -- do not edit)`,
-    routeDescription: `${MANAGED_PREFIX}: ${p.name} (managed by the app)`,
+    pipelineDisplayName: `${APP_NAME}: ${p.name} (generated -- do not edit)`,
+    routeDescription: `${APP_NAME}: ${p.name} (managed by the app)`,
   };
 }
 

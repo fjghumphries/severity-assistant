@@ -4,16 +4,12 @@
  * mapped, with one small query. Pure: the query text and the reading of its row are testable
  * without a tenant.
  *
- * Field names go into DQL text, so only plain dotted identifiers are accepted; anything else is
- * reported as unavailable instead of being quoted into a query.
+ * Field names go into DQL text, so only plain dotted identifiers are accepted
+ * (`isProbeableField`); anything else is reported as unavailable.
  */
 
 import type { DiscoveryWindow } from "../types/discovery";
-
-const FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
-
-export const isProbeableField = (field: string): boolean =>
-  FIELD_RE.test(field.trim());
+import { isProbeableField, tagValueExpr } from "./dqlFields";
 
 /** The distinct probeable fields, in first-seen order, trimmed. */
 export function probeFields(fields: string[]): string[] {
@@ -35,10 +31,7 @@ export function buildFillRateQuery(
   const probed = probeFields(fields);
   if (probed.length === 0) return null;
   const counts = probed
-    .map(
-      (f, i) =>
-        `f${i} = countIf(isNotNull(coalesce(arrayFirst(${f}), toString(${f}))))`,
-    )
+    .map((f, i) => `f${i} = countIf(isNotNull(${tagValueExpr(f)}))`)
     .join(", ");
   return `fetch dt.davis.events, from:-${window}
 | summarize total = count(), ${counts}`;

@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import { errorText } from "../../lib/errorText";
+import React, { useState } from "react";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
 import {
@@ -9,15 +10,16 @@ import {
 } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Checkbox } from "@dynatrace/strato-components/forms";
-import { CriticalIcon } from "@dynatrace/strato-icons";
 
 import {
   BackupFile,
   BackupKind,
-  downloadBackup,
-  makeBackup,
   parseBackup,
 } from "../../lib/backup/backupFile";
+import {
+  downloadPipelineBackup,
+  downloadRoutingBackup,
+} from "../../lib/backup/liveBackup";
 import {
   canonical,
   isOwned,
@@ -26,7 +28,6 @@ import {
   PIPELINE_STAGES,
 } from "../../lib/deploy/plan";
 import {
-  describeWriteError,
   LiveRouting,
   PIPELINES_SCHEMA_ID,
   readLivePipeline,
@@ -36,7 +37,9 @@ import {
   ROUTING_SCHEMA_ID,
 } from "../../lib/deploy/pipelineApi";
 import type { RoutingEntry } from "../../lib/deploy/routing";
+import { FilePicker } from "../../components/FilePicker";
 import { Notice } from "../../components/Notice";
+import { StatusLine, type StatusMessage } from "../../components/StatusLine";
 
 interface Props {
   /** Which object this card backs up and restores. */
@@ -63,15 +66,12 @@ const when = (iso: string) =>
 
 /** Restore a pipeline or routing object from a backup file saved on this computer. */
 export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
-  const fileRef = useRef<HTMLInputElement>(null);
   const [backup, setBackup] = useState<BackupFile | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [backupCurrent, setBackupCurrent] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<StatusMessage | null>(null);
 
   const onFile = async (file: File | undefined) => {
     setBackup(null);
@@ -93,7 +93,7 @@ export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
       }
       setBackup(parsed);
     } catch (e) {
-      setFileError(e instanceof Error ? e.message : String(e));
+      setFileError(errorText(e));
     }
   };
 
@@ -105,13 +105,11 @@ export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
       // Re-read right before writing so the version check covers any edit made since the page loaded.
       if (backup.kind === "pipeline") {
         const fresh = await readLivePipeline(customId);
-        if (backupCurrent && fresh)
-          downloadBackup(makeBackup("pipeline", PIPELINES_SCHEMA_ID, fresh));
+        if (backupCurrent && fresh) downloadPipelineBackup(fresh);
         await restorePipeline(fresh, backup.value as LivePipelineValue);
       } else {
         const fresh = await readRouting();
-        if (backupCurrent)
-          downloadBackup(makeBackup("routing", ROUTING_SCHEMA_ID, fresh));
+        if (backupCurrent) downloadRoutingBackup(fresh);
         await restoreRouting(fresh, backup.value as LiveRouting["value"]);
       }
       setMessage({
@@ -123,7 +121,7 @@ export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
     } catch (e) {
       setMessage({
         ok: false,
-        text: `Restore failed: ${describeWriteError(e)}`,
+        text: `Restore failed: ${errorText(e)}`,
       });
     } finally {
       setWriting(false);
@@ -155,26 +153,16 @@ export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
             ? "What it covers: the severity logic this app generates (the pipeline's processors). Not your rules (kept in the app) and not routing. Saved before a deploy."
             : "What it covers: the tenant-wide list that decides which events go to which pipeline, including routes this app does not own. Saved before enabling or disabling the route."}
         </Text>
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".json,application/json"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            void onFile(e.target.files?.[0]);
-            e.target.value = "";
-          }}
-        />
         <Flex gap={8}>
-          <Button
-            variant="emphasized"
+          <FilePicker
             disabled={writing}
-            onClick={() => fileRef.current?.click()}
-          >
-            {kind === "pipeline"
-              ? "Choose pipeline backup file..."
-              : "Choose routing backup file..."}
-          </Button>
+            onFile={(f) => void onFile(f)}
+            label={
+              kind === "pipeline"
+                ? "Choose pipeline backup file..."
+                : "Choose routing backup file..."
+            }
+          />
         </Flex>
 
         {fileError && <Notice tone="critical">{fileError}</Notice>}
@@ -257,12 +245,7 @@ export const RestoreSection = ({ kind, customId, live, onRestored }: Props) => {
           </Flex>
         )}
 
-        {message && (
-          <Flex alignItems="center" gap={8}>
-            {!message.ok && <CriticalIcon />}
-            <Paragraph>{message.text}</Paragraph>
-          </Flex>
-        )}
+        {message && <StatusLine message={message} />}
       </Flex>
     </Surface>
   );

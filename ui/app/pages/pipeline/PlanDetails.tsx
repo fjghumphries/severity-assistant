@@ -6,7 +6,6 @@ import {
   Strong,
   Text,
 } from "@dynatrace/strato-components/typography";
-import { Accordion } from "@dynatrace/strato-components/content";
 
 import type { DeployPlan, FieldDiff } from "../../lib/deploy/plan";
 
@@ -38,7 +37,6 @@ const FieldRows = ({ fields }: { fields: FieldDiff[] }) => (
   </Flex>
 );
 
-/** Collapsed by default: processor ids and the raw field diff, for debugging a deploy. */
 /** The processor ids and the raw field diff, as plain content (no disclosure of its own). */
 export const PlanDetailsContent = ({ plan }: { plan: DeployPlan }) => (
   <Flex flexDirection="column" gap={8}>
@@ -68,18 +66,4 @@ export const PlanDetailsContent = ({ plan }: { plan: DeployPlan }) => (
       </Flex>
     ))}
   </Flex>
-);
-
-/** The same content behind its own disclosure, for use on its own. */
-export const PlanDetails = ({ plan }: { plan: DeployPlan }) => (
-  <Accordion>
-    <Accordion.Section id="technical">
-      <Accordion.SectionLabel>
-        Technical details (processor ids and field diff)
-      </Accordion.SectionLabel>
-      <Accordion.SectionContent>
-        <PlanDetailsContent plan={plan} />
-      </Accordion.SectionContent>
-    </Accordion.Section>
-  </Accordion>
 );

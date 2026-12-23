@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errorText";
 import React, { useEffect, useState } from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
@@ -123,7 +124,7 @@ export const ProfileRouteSwitch = ({
         );
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorText(e));
       });
     return () => {
       cancelled = true;
@@ -151,7 +152,7 @@ export const ProfileRouteSwitch = ({
       // The switch stays where the tenant is. A version conflict means someone changed routing
       // since it was read: closing and flipping again plans from the new state.
       setError(
-        `Routing was not changed (a version conflict means someone changed routing since it was read): ${e instanceof Error ? e.message : String(e)}`,
+        `Routing was not changed (a version conflict means someone changed routing since it was read): ${errorText(e)}`,
       );
     } finally {
       setWriting(false);

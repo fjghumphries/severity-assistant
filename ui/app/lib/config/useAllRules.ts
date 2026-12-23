@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { RoleRegistry } from "../types/registry";
 import { listProfiles } from "./profiles";
 import { readAllRulesChecked, type ProfileRulesRead } from "./readAllRules";
-import { useRefetchOnStatePrefix } from "./stateEvents";
+import { useLatest, useRefetchOnStatePrefix } from "./stateEvents";
 
 /**
  * Every profile's rules in one read (one App State key per profile), for the fleet views. `null`
@@ -12,10 +12,7 @@ import { useRefetchOnStatePrefix } from "./stateEvents";
  */
 export function useAllRules(registry: RoleRegistry | null) {
   const [data, setData] = useState<ProfileRulesRead[] | null>(null);
-  const latest = useRef(registry);
-  useEffect(() => {
-    latest.current = registry;
-  });
+  const latest = useLatest(registry);
 
   // Identity of the profile list, so an unrelated registry change does not trigger N reads.
   const profilesKey = useMemo(
@@ -32,7 +29,7 @@ export function useAllRules(registry: RoleRegistry | null) {
     const reg = latest.current;
     if (!reg) return;
     setData(await readAllRulesChecked(reg));
-  }, []);
+  }, [latest]);
 
   useEffect(() => {
     if (profilesKey !== "") void refetch();

@@ -1,11 +1,7 @@
 import { matcherProblems } from "../compiler/syntax";
 import { RoleRegistry } from "../types/registry";
-import { DEFAULT_PROFILE_NAME } from "./profiles";
-
-export interface ValidationIssue {
-  field: string;
-  message: string;
-}
+import { DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME } from "./profiles";
+import { SEVERITY_RE, type ValidationIssue } from "./validateRule";
 
 /**
  * Pure validation for the role registry. No I/O -- callers run this before every save.
@@ -67,7 +63,7 @@ export function validateRegistry(registry: RoleRegistry): ValidationIssue[] {
   // Per-profile settings: the default profile (top-level fields, messages unchanged) and every
   // additional profile (prefixed with its name so the user knows which one to fix).
   issues.push(...validateProfileSettings(registry, ""));
-  const seenIds = new Set<string>(["default"]);
+  const seenIds = new Set<string>([DEFAULT_PROFILE_ID]);
   const seenNames = new Set<string>([DEFAULT_PROFILE_NAME.toLowerCase()]);
   const seenPipelines = new Set<string>([registry.pipelineCustomId.trim()]);
   for (const p of registry.profiles ?? []) {
@@ -106,10 +102,6 @@ export function validateRegistry(registry: RoleRegistry): ValidationIssue[] {
   return issues;
 }
 
-export function isValid(registry: RoleRegistry): boolean {
-  return validateRegistry(registry).length === 0;
-}
-
 type ProfileSettings = Pick<
   RoleRegistry,
   "routeMatcher" | "pipelineCustomId" | "defaultSeverity" | "securityContext"
@@ -126,7 +118,7 @@ function validateProfileSettings(
 
   if (p.defaultSeverity.mode !== "leave") {
     const v = p.defaultSeverity.value;
-    if (!v || !/^[1-5]$/.test(v)) {
+    if (!v || !SEVERITY_RE.test(v)) {
       add(
         "defaultSeverity",
         `Mode "${p.defaultSeverity.mode}" requires a value of "1" through "5".`,

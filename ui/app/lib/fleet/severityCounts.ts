@@ -3,10 +3,8 @@
  * from the event text, so it has none of its own and is counted as "by value". Pure.
  */
 
+import { type SeverityLevel } from "../severity";
 import type { Rule } from "../types/rule";
-
-export const SEVERITY_LEVELS = ["1", "2", "3", "4", "5"] as const;
-export type SeverityLevel = (typeof SEVERITY_LEVELS)[number];
 
 export interface SeverityCounts {
   bySeverity: Record<SeverityLevel, number>;

@@ -96,6 +96,16 @@ describe("groupRules", () => {
     );
     expect(tree.groups.map((g) => g.target)).toEqual(["zzz", "aaa"]);
   });
+
+  it("asks for each group's display name once, however many comparisons it takes", () => {
+    const rules = ["d", "b", "e", "a", "c"].map((t) =>
+      rule(t, { event_name: t, severity: "1" }),
+    );
+    const label = jest.fn((g: { target: string }) => g.target);
+    const tree = groupRules(rules, label);
+    expect(label).toHaveBeenCalledTimes(5);
+    expect(tree.groups.map((g) => g.target)).toEqual(["a", "b", "c", "d", "e"]);
+  });
 });
 
 describe("grouping with event-name patterns", () => {

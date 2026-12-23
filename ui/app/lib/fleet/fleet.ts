@@ -5,7 +5,13 @@
  */
 
 import type { ProfileRules } from "../config/labelImpact";
-import type { RoleRegistry } from "../types/registry";
+import { isAllEvents } from "../config/matcherPresets";
+import {
+  isLastAppRoute,
+  type RouteStateName,
+  type RoutingEntry,
+} from "../deploy/routing";
+import { roleLabel, type RoleRegistry } from "../types/registry";
 import { getConditions, isException, type Rule } from "../types/rule";
 
 /* ----------------------------- profiles ----------------------------- */
@@ -33,12 +39,56 @@ export const PROFILE_STATUS_LABEL: Record<ProfileStatusKey, string> = {
   "not-routed": "Deployed, not routed",
 };
 
+const ROUTE_STATUS: Record<RouteStateName, ProfileStatusKey> = {
+  live: "live",
+  outdated: "outdated",
+  shadowed: "shadowed",
+  disabled: "not-routed",
+  absent: "not-routed",
+};
+
+/**
+ * Where one profile stands, from what is known about it. `deployed` is null while the tenant has not
+ * been read yet; `route` is null when the pipeline exists but the routing could not be read.
+ * Deployed and routed, but the rules changed since: say so, because the route state alone would
+ * report all is well.
+ */
+export function profileStatusKey(input: {
+  cannotRead: boolean;
+  deployed: boolean | null;
+  route: RouteStateName | null;
+  pending: boolean;
+}): ProfileStatusKey {
+  if (input.cannotRead) return "no-access";
+  if (input.deployed === null) return "loading";
+  if (!input.deployed) return "not-deployed";
+  if (input.route === null) return "deployed";
+  if (input.pending && (input.route === "live" || input.route === "disabled"))
+    return "changes-pending";
+  return ROUTE_STATUS[input.route];
+}
+
+/** The saved catch-all's route has another app route below it (it must be last). False for any other
+ * profile, while the tenant has not been read, or when the profile has no deployed pipeline. */
+export function catchAllNotLast(input: {
+  profileId: string;
+  pipelineCustomId: string;
+  savedCatchAll: string | null;
+  /** customId -> objectId of deployed pipelines; null when unreadable. */
+  pipelines: Map<string, string> | null;
+  routing: RoutingEntry[] | null;
+}): boolean {
+  if (input.savedCatchAll !== input.profileId || !input.routing) return false;
+  const objectId = input.pipelines?.get(input.pipelineCustomId);
+  return objectId ? !isLastAppRoute(input.routing, objectId) : false;
+}
+
 export type MatcherBreadth = "every" | "narrow" | "unset";
 
 export function matcherBreadth(matcher: string): MatcherBreadth {
   const m = matcher.trim();
   if (m === "") return "unset";
-  return m === "true" ? "every" : "narrow";
+  return isAllEvents(m) ? "every" : "narrow";
 }
 
 /** What the profile filters need to know about one profile. */
@@ -131,10 +181,6 @@ export interface RuleRow {
   labelKeys: string[];
 }
 
-function roleName(registry: RoleRegistry, role: string): string {
-  return registry.roles.find((r) => r.role === role)?.label ?? role;
-}
-
 const valueText = (v: string | null): string =>
   v === "" || v === null ? "(not set)" : v;
 
@@ -169,7 +215,7 @@ export function flattenRules(
         conditions: conds
           .map(
             (c) =>
-              `${roleName(registry, c.role as string)} = ${valueText(c.value)}`,
+              `${roleLabel(registry, c.role as string)} = ${valueText(c.value)}`,
           )
           .join(", "),
         severity:
@@ -270,7 +316,7 @@ export function labelValueOptions(
       return {
         key,
         count,
-        label: `${roleName(registry, role)} = ${valueText(key.slice(i + 1))}`,
+        label: `${roleLabel(registry, role)} = ${valueText(key.slice(i + 1))}`,
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));

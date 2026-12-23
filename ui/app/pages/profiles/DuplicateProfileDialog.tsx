@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errorText";
 import React, { useMemo, useState } from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
@@ -11,11 +12,12 @@ import { Select, TextInput } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Modal } from "@dynatrace/strato-components/overlays";
 
+import { labelMatcher } from "../../lib/config/matcherPresets";
 import {
   duplicateMatcherProblems,
   duplicateNameProblems,
 } from "../../lib/config/duplicateProfile";
-import type { RoleRegistry } from "../../lib/types/registry";
+import { usableRoles, type RoleRegistry } from "../../lib/types/registry";
 
 interface Props {
   /** The registry including the profiles drafted so far, so a name or matcher never clashes. */
@@ -28,8 +30,6 @@ interface Props {
 
 type Take = "label" | "custom";
 
-const quote = (v: string) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-
 /**
  * Duplicate a profile: a name and a NEW matcher, nothing else to decide. The matcher starts as the
  * source's, which is refused until it is changed, so the copy cannot take the same events as the
@@ -41,9 +41,7 @@ export const DuplicateProfileDialog = ({
   onDuplicate,
   onClose,
 }: Props) => {
-  const roles = registry.roles.filter(
-    (r) => r.enabled && r.cardinality === "single",
-  );
+  const roles = usableRoles(registry.roles);
   const [name, setName] = useState(`${source.name} copy`);
   const [take, setTake] = useState<Take>("custom");
   const [roleId, setRoleId] = useState<string | null>(roles[0]?.role ?? null);
@@ -59,7 +57,7 @@ export const DuplicateProfileDialog = ({
   const matcher =
     take === "label"
       ? role && value.trim()
-        ? `matchesValue(${role.field}, "${quote(value.trim())}")`
+        ? labelMatcher(role.field, value)
         : ""
       : custom.trim();
   const nameProblems = useMemo(
@@ -79,7 +77,7 @@ export const DuplicateProfileDialog = ({
       .then(onClose)
       .catch((e: Error) => {
         setState("error");
-        setError(e.message);
+        setError(errorText(e));
       });
   };
 

@@ -1,7 +1,9 @@
+import { APP_NAME } from "../compiler/names";
 import { emptyRegistry } from "../types/registry";
 import { emptyRule, type Rule } from "../types/rule";
 import {
   BY_VALUE,
+  catchAllNotLast,
   filterByProfileName,
   filterProfiles,
   filterRuleRows,
@@ -11,6 +13,7 @@ import {
   NO_PROFILE_FILTERS,
   NO_RULE_FILTERS,
   profileIssue,
+  profileStatusKey,
   needsAttention,
   profileKpis,
   profileTabCounts,
@@ -328,6 +331,50 @@ describe("empty profiles, the catch-all and attention", () => {
   });
 });
 
+describe("profileStatusKey", () => {
+  const base = {
+    cannotRead: false,
+    deployed: true,
+    route: "live" as const,
+    pending: false,
+  };
+
+  test("what cannot be known comes first: no access, then still loading", () => {
+    expect(profileStatusKey({ ...base, cannotRead: true })).toBe("no-access");
+    expect(profileStatusKey({ ...base, deployed: null })).toBe("loading");
+  });
+
+  test("not deployed, or deployed with the routing unread", () => {
+    expect(profileStatusKey({ ...base, deployed: false, route: null })).toBe(
+      "not-deployed",
+    );
+    expect(profileStatusKey({ ...base, route: null })).toBe("deployed");
+  });
+
+  test("each route state maps to its status", () => {
+    expect(profileStatusKey(base)).toBe("live");
+    expect(profileStatusKey({ ...base, route: "outdated" })).toBe("outdated");
+    expect(profileStatusKey({ ...base, route: "shadowed" })).toBe("shadowed");
+    expect(profileStatusKey({ ...base, route: "disabled" })).toBe("not-routed");
+    expect(profileStatusKey({ ...base, route: "absent" })).toBe("not-routed");
+  });
+
+  test("changes since the last deploy show only on a route that is live or switched off", () => {
+    expect(profileStatusKey({ ...base, pending: true })).toBe(
+      "changes-pending",
+    );
+    expect(
+      profileStatusKey({ ...base, route: "disabled", pending: true }),
+    ).toBe("changes-pending");
+    expect(
+      profileStatusKey({ ...base, route: "shadowed", pending: true }),
+    ).toBe("shadowed");
+    expect(
+      profileStatusKey({ ...base, route: "outdated", pending: true }),
+    ).toBe("outdated");
+  });
+});
+
 describe("filterByProfileName", () => {
   const rows = [{ name: "Payments" }, { name: "Retail Banking" }];
   it("returns every row for an empty or blank query", () => {
@@ -339,5 +386,49 @@ describe("filterByProfileName", () => {
       { name: "Retail Banking" },
     ]);
     expect(filterByProfileName(rows, "zzz")).toEqual([]);
+  });
+});
+
+describe("catchAllNotLast", () => {
+  const entry = (pipelineId: string, managed = true) => ({
+    description: managed ? `${APP_NAME}: ${pipelineId}` : pipelineId,
+    enabled: true,
+    matcher: "true",
+    pipelineId,
+    pipelineType: "davis.events",
+  });
+  const base = {
+    profileId: "catch",
+    pipelineCustomId: "pipe_catch",
+    savedCatchAll: "catch" as string | null,
+    pipelines: new Map([["pipe_catch", "obj-catch"]]),
+    routing: [entry("obj-catch")],
+  };
+
+  it("is false for a profile that is not the saved catch-all", () => {
+    expect(catchAllNotLast({ ...base, savedCatchAll: "other" })).toBe(false);
+    expect(catchAllNotLast({ ...base, savedCatchAll: null })).toBe(false);
+  });
+
+  it("is false while the tenant is unread or the pipeline is not deployed", () => {
+    expect(catchAllNotLast({ ...base, routing: null })).toBe(false);
+    expect(catchAllNotLast({ ...base, pipelines: null })).toBe(false);
+    expect(catchAllNotLast({ ...base, pipelines: new Map() })).toBe(false);
+  });
+
+  it("is true only when another app route sits below the catch-all's", () => {
+    expect(catchAllNotLast(base)).toBe(false);
+    expect(
+      catchAllNotLast({
+        ...base,
+        routing: [entry("obj-catch"), entry("obj-other", false)],
+      }),
+    ).toBe(false);
+    expect(
+      catchAllNotLast({
+        ...base,
+        routing: [entry("obj-catch"), entry("obj-other")],
+      }),
+    ).toBe(true);
   });
 });

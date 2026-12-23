@@ -7,7 +7,13 @@ import { Chip } from "@dynatrace/strato-components/content";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 import { CheckmarkIcon } from "@dynatrace/strato-icons";
 
-import type { StepState } from "./steps";
+export type StepTone = "neutral" | "success" | "warning" | "critical";
+
+export interface StepState {
+  /** Short status, e.g. "3 rules" or "Route live". */
+  label: string;
+  tone: StepTone;
+}
 
 interface Props {
   n: number;

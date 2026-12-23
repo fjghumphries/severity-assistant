@@ -1,15 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { getCurrentUserDetails } from "@dynatrace-sdk/app-environment";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
-  Heading,
   Paragraph,
   Strong,
   Text,
 } from "@dynatrace/strato-components/typography";
-import Colors from "@dynatrace/strato-design-tokens/colors";
 import { TextInput } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Modal } from "@dynatrace/strato-components/overlays";
@@ -24,8 +21,25 @@ import {
 import {
   buildCandidate,
   type FormValues,
+  type MatchMode,
   type RuleKind,
 } from "../../lib/rules/candidate";
+import { initialConditions } from "../../lib/rules/conditions";
+import {
+  conditionsSummary,
+  deriveRuleName,
+  typedNameOf,
+} from "../../lib/rules/ruleName";
+import {
+  EMPTY_THRESHOLD_BOUNDS,
+  formatThresholdBoundsInput,
+  parseThresholdBoundsInput,
+  type ThresholdBoundsInput,
+} from "../../lib/rules/bounds";
+import {
+  CUSTOM_PATTERN_ID,
+  findPresetForPattern,
+} from "../../lib/rules/thresholdPresets";
 import type { EventCatalogueEntry } from "../../lib/queries/derive";
 import type { AnomalyDetectorOption } from "../../lib/queries/useAnomalyDetectors";
 import type { RoleRegistry } from "../../lib/types/registry";
@@ -34,59 +48,20 @@ import {
   targetText,
   type EventNameMatch,
 } from "../../lib/rules/eventNameMatch";
+import type { Rule, RuleCondition, RuleType } from "../../lib/types/rule";
+import { ConditionsSection } from "./ConditionsSection";
+import { EditorSection as Section } from "./EditorSection";
 import {
-  getConditions,
-  isException,
-  type Rule,
-  type RuleCondition,
-  type RuleType,
-} from "../../lib/types/rule";
-import {
-  ConditionRow,
-  conditionsSummary,
-  usableRoles,
-  CUSTOM_PATTERN_ID,
-  deriveRuleName,
-  EMPTY_THRESHOLD_BOUNDS,
   ErrorLine,
-  findPresetForPattern,
-  formatThresholdBoundsInput,
-  type MatchMode,
-  parseThresholdBoundsInput,
   RuleTypePicker,
   SeverityPicker,
   TargetPicker,
-  type ThresholdBoundsInput,
-  ThresholdEditor,
   useSaveHandler,
 } from "./shared";
-
-/** A plain, always-open block of the editor: a heading and its fields, no expanding. */
-const Section = ({
-  title,
-  accent,
-  children,
-}: {
-  title: string;
-  accent?: boolean;
-  children: React.ReactNode;
-}) => (
-  <div
-    style={{
-      border: `1px solid ${accent ? Colors.Border.Primary.Default : Colors.Border.Neutral.Default}`,
-      borderLeft: `4px solid ${accent ? Colors.Border.Primary.Default : Colors.Border.Neutral.Default}`,
-      borderRadius: 8,
-      padding: 16,
-    }}
-  >
-    <Flex flexDirection="column" gap={12}>
-      <Heading level={5}>{title}</Heading>
-      {children}
-    </Flex>
-  </div>
-);
-
-const emptyCondition = (): RuleCondition => ({ role: null, value: "" });
+import {
+  ThresholdBoundsSection,
+  ThresholdFindSection,
+} from "./ThresholdEditor";
 
 /** What the editor opens on. `target` pre-fills a new rule, e.g. "add an exception to this event". */
 export interface EditorRequest {
@@ -135,29 +110,13 @@ export const RuleEditorModal = ({
   onClose,
   onSaved,
 }: Props) => {
-  const navigate = useNavigate();
   const { kind, editing } = request;
   const isDefault = kind === "default";
 
-  // A rule named automatically ("Detector: CPU Custom", or the event name) is not shown as a typed
-  // name when edited: otherwise choosing another target would keep the old target's name.
-  const [name, setName] = useState(() => {
-    if (!editing) return "";
-    const auto = deriveRuleName({
-      typedName: "",
-      matchMode: editing.detector_id !== null ? "detector" : "event",
-      eventName: editing.event_name ?? "",
-      detectorId: editing.detector_id,
-      detectorName,
-      conditionsSummaryText: isException(editing)
-        ? conditionsSummary(registry, editing)
-        : undefined,
-    });
-    const looksAuto =
-      editing.name === auto ||
-      (editing.detector_id !== null && editing.name.startsWith("Detector: "));
-    return looksAuto ? "" : editing.name;
-  });
+  // A rule named automatically is not shown as a typed name when edited (see `typedNameOf`).
+  const [name, setName] = useState(() =>
+    editing ? typedNameOf(editing, registry, detectorName) : "",
+  );
   // Where the editor opens (and whether the target is fixed because it came from a row) is decided
   // once, by a pure function, from the request.
   const [init] = useState(() => initialTarget(request, rules, kind));
@@ -195,12 +154,9 @@ export const RuleEditorModal = ({
       ? parseThresholdBoundsInput(editing.threshold_bounds)
       : EMPTY_THRESHOLD_BOUNDS,
   );
-  const [conditions, setConditions] = useState<RuleCondition[]>(() => {
-    const existing = editing
-      ? getConditions(editing).filter((c) => c.role !== null)
-      : [];
-    return existing.length > 0 ? existing : [emptyCondition()];
-  });
+  const [conditions, setConditions] = useState<RuleCondition[]>(() =>
+    initialConditions(editing),
+  );
   const [formIssues, setFormIssues] = useState<string[]>([]);
   // Set by the threshold editor while its pattern reads nothing from a tested description.
   const [patternBlock, setPatternBlock] = useState<string | null>(null);
@@ -365,59 +321,12 @@ export const RuleEditorModal = ({
 
         {!isDefault && (
           <Section title="Only when the event has (at least one)">
-            <Flex flexDirection="column" gap={8}>
-              {usableRoles(registry).length === 0 && (
-                <Flex alignItems="center" gap={12} flexFlow="wrap">
-                  <Paragraph>
-                    No labels are set up, so there is nothing to match on. Map
-                    and save your labels in Settings first.
-                  </Paragraph>
-                  <Button
-                    variant="accent"
-                    color="primary"
-                    onClick={() => {
-                      onClose();
-                      navigate("/settings");
-                    }}
-                  >
-                    Go to Settings
-                  </Button>
-                </Flex>
-              )}
-              {conditions.map((c, i) => (
-                <ConditionRow
-                  key={i}
-                  registry={registry}
-                  condition={c}
-                  otherUsedRoles={conditions
-                    .filter((_, idx) => idx !== i)
-                    .map((cc) => cc.role)
-                    .filter((r): r is string => r !== null)}
-                  onChange={(next) =>
-                    setConditions((prev) =>
-                      prev.map((x, idx) => (idx === i ? next : x)),
-                    )
-                  }
-                  onRemove={() =>
-                    setConditions((prev) => prev.filter((_, idx) => idx !== i))
-                  }
-                />
-              ))}
-              {/* One condition at first; the next appears once this one has a label. */}
-              {conditions.length < registry.maxConditionsPerRule &&
-                conditions.every((c) => c.role !== null) && (
-                  <Flex>
-                    <Button
-                      variant="emphasized"
-                      onClick={() =>
-                        setConditions((prev) => [...prev, emptyCondition()])
-                      }
-                    >
-                      + Add another condition
-                    </Button>
-                  </Flex>
-                )}
-            </Flex>
+            <ConditionsSection
+              registry={registry}
+              conditions={conditions}
+              setConditions={setConditions}
+              onClose={onClose}
+            />
           </Section>
         )}
 
@@ -436,22 +345,22 @@ export const RuleEditorModal = ({
         {ruleType === "threshold" && (
           <Section title="Where the number is, and what it means">
             <Flex flexDirection="column" gap={16}>
-              {(["find", "bounds"] as const).map((section) => (
-                <ThresholdEditor
-                  key={section}
-                  section={section}
-                  eventName={matchMode === "event" ? eventName : null}
-                  detectorId={matchMode === "detector" ? detectorId : null}
-                  targetsDetector={matchMode === "detector"}
-                  onPatternBlock={setPatternBlock}
-                  patternPresetId={patternPresetId}
-                  setPatternPresetId={setPatternPresetId}
-                  parsePattern={parsePattern}
-                  setParsePattern={setParsePattern}
-                  bounds={thresholdBounds}
-                  setBounds={setThresholdBounds}
-                />
-              ))}
+              <ThresholdFindSection
+                eventName={matchMode === "event" ? eventName : null}
+                detectorId={matchMode === "detector" ? detectorId : null}
+                targetsDetector={matchMode === "detector"}
+                onPatternBlock={setPatternBlock}
+                patternPresetId={patternPresetId}
+                setPatternPresetId={setPatternPresetId}
+                parsePattern={parsePattern}
+                setParsePattern={setParsePattern}
+                bounds={thresholdBounds}
+                setBounds={setThresholdBounds}
+              />
+              <ThresholdBoundsSection
+                bounds={thresholdBounds}
+                setBounds={setThresholdBounds}
+              />
             </Flex>
           </Section>
         )}

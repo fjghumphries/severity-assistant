@@ -4,16 +4,15 @@
  * save would add / change / remove, and build the object that would be written.
  *
  * Pure -- no SDK imports, no I/O -- so it is unit-testable without a tenant, same as the
- * compiler. Reading the live object and writing the result live in `usePipelineDeploy.ts`.
+ * compiler. Reading the live object and writing the result live in `pipelineApi.ts`.
  *
  * Ownership rule (D11): processors whose id starts with `sevassist_` belong to the app and are
  * fully replaced by the compiled output. Anything else is foreign and is preserved verbatim,
  * appended after the app's processors. It is never silently dropped.
  */
 
-import type { PipelineValue, Processor } from "../compiler/types";
-
-export const OWNED_PREFIX = "sevassist_";
+import { OWNED_PREFIX } from "../compiler/names";
+import type { PipelineValue } from "../compiler/types";
 
 /** Every stage the Davis-events pipeline schema defines (builtin:openpipeline.davis.events.pipelines).
  * All of them are scanned for foreign processors so nothing a user added is ever silently dropped
@@ -117,6 +116,11 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** True when publishing would change nothing that matters: identical, or only the descriptions
+ * (wording) differ. `null` (no plan yet) is not in sync. */
+export const isInSync = (plan: DeployPlan | null | undefined): boolean =>
+  plan?.noChange === true || plan?.wordingOnly === true;
+
 /** Leaf-level diff of two JSON values. A missing side is `undefined`. */
 export function diffValues(
   before: unknown,
@@ -144,11 +148,16 @@ export function diffValues(
     : [{ path, before, after }];
 }
 
+/** The compiler's output and a live object share one JSON shape; the live types are looser because a
+ * tenant's processors may be of kinds the compiler never emits. */
+const asLive = (value: PipelineValue): LivePipelineValue =>
+  value as unknown as LivePipelineValue;
+
 function stageProcessors(
   value: LivePipelineValue | PipelineValue,
   stage: string,
 ): LiveProcessor[] {
-  const s = (value as Record<string, unknown>)[stage] as
+  const s = (value as LivePipelineValue)[stage] as
     { processors?: LiveProcessor[] } | undefined;
   return s?.processors ?? [];
 }
@@ -175,6 +184,7 @@ export function buildDeployPlan(
     }
   }
 
+  const ownedNewById = new Map(ownedNew.map((p) => [p.id, p]));
   const added: string[] = [];
   const changed: string[] = [];
   let unchangedCount = 0;
@@ -191,7 +201,7 @@ export function buildDeployPlan(
   // the owned processors, keep foreign ones after them.
   const base: LivePipelineValue = live
     ? { ...live.value }
-    : { ...(compiled as unknown as LivePipelineValue) };
+    : { ...asLive(compiled) };
   for (const stage of PIPELINE_STAGES) {
     const keptForeign = live
       ? stageProcessors(live.value, stage).filter((p) => !isOwned(p.id))
@@ -211,6 +221,7 @@ export function buildDeployPlan(
     base.customId = compiled.customId;
   }
 
+  const changedSet = new Set(changed);
   const processorChanges: ProcessorChange[] = [];
   for (const p of ownedNew) {
     const existing = liveOwned.get(p.id);
@@ -220,7 +231,7 @@ export function buildDeployPlan(
         kind: "added",
         fields: diffValues(undefined, p),
       });
-    else if (changed.includes(p.id)) {
+    else if (changedSet.has(p.id)) {
       processorChanges.push({
         id: p.id,
         kind: "changed",
@@ -279,7 +290,7 @@ export function buildDeployPlan(
     otherChanges.length === 0 &&
     changed.every((id) => {
       const before = liveOwned.get(id);
-      const after = ownedNew.find((p) => p.id === id);
+      const after = ownedNewById.get(id);
       return (
         before !== undefined &&
         after !== undefined &&
@@ -315,5 +326,3 @@ export function isOurPipeline(
     (value as { customId?: unknown }).customId === customId
   );
 }
-
-export type { Processor };

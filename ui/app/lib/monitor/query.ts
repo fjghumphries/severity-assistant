@@ -1,5 +1,6 @@
 import type { RoleRegistry } from "../types/registry";
 import type { DiscoveryWindow } from "../types/discovery";
+import { tagValueExpr } from "../queries/dqlFields";
 
 /** The four fixed columns of a row, each backed by one of the app's four semantic roles. */
 export type Slot = "bu" | "app" | "tier" | "stage";
@@ -103,11 +104,11 @@ export function buildMonitorQuery(
   f: SlotFields = DEFAULT_SLOT_FIELDS,
 ): string {
   return `fetch dt.davis.events, from:-${window}
-| fieldsAdd bu    = coalesce(arrayFirst(${f.bu}), toString(${f.bu})),
-            app   = coalesce(arrayFirst(${f.app}), toString(${f.app})),
-            tier  = coalesce(arrayFirst(${f.tier}), toString(${f.tier})),
-            stage = coalesce(arrayFirst(${f.stage}), toString(${f.stage})),
-            pipeline = coalesce(arrayFirst(dt.openpipeline.pipelines), toString(dt.openpipeline.pipelines))
+| fieldsAdd bu    = ${tagValueExpr(f.bu)},
+            app   = ${tagValueExpr(f.app)},
+            tier  = ${tagValueExpr(f.tier)},
+            stage = ${tagValueExpr(f.stage)},
+            pipeline = ${tagValueExpr("dt.openpipeline.pipelines")}
 | fieldsAdd event.severity = toString(event.severity),
             sa.original_severity = toString(sa.original_severity)
 | summarize c = count(), by:{t = bin(timestamp, ${BUCKET[window].query}), detector = dt.settings.object_id, pipeline, event.name, event.category, bu, app, tier, stage, event.severity, sa.source, sa.original_severity}

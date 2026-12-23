@@ -1,7 +1,7 @@
 import React from "react";
 
 import { SEVERITY_COLOR } from "./SeverityBadge";
-import { SEVERITY_LEVELS } from "../lib/fleet/severityCounts";
+import { SEVERITY_LEVELS } from "../lib/severity";
 
 /**
  * The app's motif: the five severity diamonds in a row, darkest (Critical) to palest

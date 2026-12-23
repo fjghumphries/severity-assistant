@@ -1,5 +1,7 @@
+import { errorText } from "../errorText";
 import { useEffect, useState } from "react";
 import { settingsObjectsClient } from "@dynatrace-sdk/client-classic-environment-v2";
+import { fetchAllPages } from "../deploy/pages";
 import { enabledOf } from "./detectorValue";
 
 export interface AnomalyDetectorOption {
@@ -32,16 +34,22 @@ export function useAnomalyDetectors() {
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
-    settingsObjectsClient
-      .getSettingsObjects({
-        schemaIds: SCHEMA_ID,
-        fields: "objectId,summary,value",
-        pageSize: 500,
-      })
-      .then((result) => {
+    // Every page, so a tenant with more than 500 detectors is not cut off silently.
+    fetchAllPages((nextPageKey) =>
+      settingsObjectsClient.getSettingsObjects(
+        nextPageKey
+          ? { nextPageKey }
+          : {
+              schemaIds: SCHEMA_ID,
+              fields: "objectId,summary,value",
+              pageSize: 500,
+            },
+      ),
+    )
+      .then((items) => {
         if (cancelled) return;
         setDetectors(
-          result.items
+          items
             .filter((item): item is typeof item & { objectId: string } =>
               Boolean(item.objectId),
             )
@@ -55,7 +63,7 @@ export function useAnomalyDetectors() {
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorText(e));
         setIsLoading(false);
       });
     return () => {

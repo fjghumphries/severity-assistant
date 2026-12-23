@@ -7,12 +7,9 @@ import { HealthIndicator } from "@dynatrace/strato-components/content";
 import { CheckmarkIcon } from "@dynatrace/strato-icons";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 
-import {
-  useAllProfilesScope,
-  useEffectiveRegistry,
-  useProfiles,
-} from "../lib/config/ProfileContext";
-import { useAllRules } from "../lib/config/useAllRules";
+import { NavRow } from "./NavList";
+import { useAllProfilesScope, useProfiles } from "../lib/config/ProfileContext";
+import { useFleetData } from "../lib/config/FleetData";
 import { useProfileStatuses } from "../lib/config/useProfileStatuses";
 import {
   PROFILE_STATUS_LABEL,
@@ -57,37 +54,6 @@ const StatusMark = ({ status }: { status: ProfileStatusKey }) => {
   return <HealthIndicator status="neutral" aria-label={label} />;
 };
 
-const Row = ({
-  selected,
-  onClick,
-  children,
-}: {
-  selected: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    aria-current={selected ? "true" : undefined}
-    style={{
-      all: "unset",
-      display: "block",
-      boxSizing: "border-box",
-      width: "100%",
-      cursor: "pointer",
-      padding: "10px 12px",
-      borderRadius: 6,
-      borderLeft: `3px solid ${selected ? Colors.Border.Primary.Default : "transparent"}`,
-      background: selected
-        ? Colors.Background.Container.Primary.Emphasized
-        : undefined,
-    }}
-  >
-    {children}
-  </button>
-);
-
 /**
  * The list of profiles on the left of the profile-scoped screens (Rules, Pipeline, Results): the
  * one place to choose what to work on, with search for when there are many. "All profiles" shows
@@ -98,8 +64,7 @@ export const ProfileList = () => {
   const { profiles, profileId, setProfileId } = useProfiles();
   const { allProfiles, setAllProfiles } = useAllProfilesScope();
   const statuses = useProfileStatuses();
-  const { registry } = useEffectiveRegistry();
-  const { data: allRules } = useAllRules(registry);
+  const { rules: allRules } = useFleetData();
   const ruleCount = new Map(
     (allRules ?? []).map((r) => [
       r.profileId,
@@ -125,33 +90,31 @@ export const ProfileList = () => {
       />
       <Flex flexDirection="column" gap={2}>
         {profiles.length > 1 && (
-          <Row selected={allProfiles} onClick={() => setAllProfiles(true)}>
+          <NavRow selected={allProfiles} onClick={() => setAllProfiles(true)}>
             <Text textStyle="base-emphasized">All profiles</Text>
-          </Row>
+          </NavRow>
         )}
         {shown.map((p) => {
           const status = statuses.get(p.id) ?? "loading";
           return (
-            <Row
+            <NavRow
               key={p.id}
               selected={!allProfiles && p.id === profileId}
               onClick={() => setProfileId(p.id)}
             >
-              <Flex alignItems="center" justifyContent="space-between" gap={8}>
-                <Text style={{ minWidth: 0 }}>{p.name}</Text>
-                <Flex alignItems="center" gap={8}>
-                  {ruleCount.get(p.id) != null && (
-                    <Text
-                      style={{ color: Colors.Text.Neutral.Subdued }}
-                      title="Rules in this profile"
-                    >
-                      {ruleCount.get(p.id)}
-                    </Text>
-                  )}
-                  <StatusMark status={status} />
-                </Flex>
+              <Text style={{ minWidth: 0 }}>{p.name}</Text>
+              <Flex alignItems="center" gap={8}>
+                {ruleCount.get(p.id) != null && (
+                  <Text
+                    style={{ color: Colors.Text.Neutral.Subdued }}
+                    title="Rules in this profile"
+                  >
+                    {ruleCount.get(p.id)}
+                  </Text>
+                )}
+                <StatusMark status={status} />
               </Flex>
-            </Row>
+            </NavRow>
           );
         })}
         {shown.length === 0 && <Text>No profile matches.</Text>}

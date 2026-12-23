@@ -5,11 +5,24 @@ import {
   LivePipeline,
   LivePipelineValue,
 } from "./plan";
+import { fetchAllPages } from "./pages";
 import type { RoutingEntry } from "./routing";
 
 /** The Davis-events OpenPipeline pipelines schema (docs/01, `reference/phase0/`). */
 export const PIPELINES_SCHEMA_ID =
   "builtin:openpipeline.davis.events.pipelines";
+
+/** Every pipeline settings object, all pages (the list is one call per 500, followed to the end so a
+ * big tenant is not silently cut off). A page after the first carries only its cursor. */
+function fetchAllPipelines(fields: string) {
+  return fetchAllPages((nextPageKey) =>
+    settingsObjectsClient.getSettingsObjects(
+      nextPageKey
+        ? { nextPageKey }
+        : { schemaIds: PIPELINES_SCHEMA_ID, fields, pageSize: 500 },
+    ),
+  );
+}
 
 /**
  * Reads the live pipeline the app owns, identified by its `customId` (D11) -- never by display
@@ -20,16 +33,10 @@ export const PIPELINES_SCHEMA_ID =
 export async function readLivePipeline(
   customId: string,
 ): Promise<LivePipeline | null> {
-  const result = await settingsObjectsClient.getSettingsObjects({
-    schemaIds: PIPELINES_SCHEMA_ID,
-    fields: "objectId,updateToken,value",
-    pageSize: 500,
-  });
+  const items = await fetchAllPipelines("objectId,updateToken,value");
   // Filter client-side on customId rather than trusting a server filter expression: a wrong
   // filter silently returns nothing and we would then try to create a duplicate.
-  const matches = result.items.filter((item) =>
-    isOurPipeline(item.value, customId),
-  );
+  const matches = items.filter((item) => isOurPipeline(item.value, customId));
   if (matches.length > 1) {
     throw new Error(
       `Found ${matches.length} pipelines with customId "${customId}". Refusing to guess which one to update.`,
@@ -54,16 +61,10 @@ export async function readLivePipeline(
 export async function readLivePipelines(
   customIds: string[],
 ): Promise<Map<string, LivePipeline>> {
-  const result = await settingsObjectsClient.getSettingsObjects({
-    schemaIds: PIPELINES_SCHEMA_ID,
-    fields: "objectId,updateToken,value",
-    pageSize: 500,
-  });
+  const items = await fetchAllPipelines("objectId,updateToken,value");
   const out = new Map<string, LivePipeline>();
   for (const customId of customIds) {
-    const matches = result.items.filter((item) =>
-      isOurPipeline(item.value, customId),
-    );
+    const matches = items.filter((item) => isOurPipeline(item.value, customId));
     const found = matches.length === 1 ? matches[0] : undefined;
     if (found?.objectId && found.updateToken)
       out.set(customId, {
@@ -77,13 +78,9 @@ export async function readLivePipelines(
 
 /** customId -> objectId of every pipeline in the tenant: one call, for status overviews. */
 export async function readPipelineIndex(): Promise<Map<string, string>> {
-  const result = await settingsObjectsClient.getSettingsObjects({
-    schemaIds: PIPELINES_SCHEMA_ID,
-    fields: "objectId,value",
-    pageSize: 500,
-  });
+  const items = await fetchAllPipelines("objectId,value");
   const index = new Map<string, string>();
-  for (const item of result.items) {
+  for (const item of items) {
     const customId = (item.value as { customId?: unknown } | undefined)
       ?.customId;
     if (item.objectId && typeof customId === "string")
@@ -92,40 +89,34 @@ export async function readPipelineIndex(): Promise<Map<string, string>> {
   return index;
 }
 
-/** Writes the planned pipeline. Update is version-checked via the token captured at read time;
- * a concurrent edit surfaces as an error instead of being overwritten (D11.4). Does NOT touch
- * routing -- that is a separate, explicitly confirmed action (D6b). */
-export async function writePipeline(
-  plan: DeployPlan,
-  live: LivePipeline | null,
-): Promise<void> {
-  if (plan.mode === "update") {
-    if (!live)
-      throw new Error(
-        "Update plan without a live pipeline -- re-read and re-plan.",
-      );
-    await settingsObjectsClient.putSettingsObjectByObjectId({
-      objectId: live.objectId,
-      body: { value: plan.merged, updateToken: live.updateToken },
-    });
-    return;
-  }
-  await settingsObjectsClient.postSettingsObjects({
-    body: [
-      {
-        schemaId: PIPELINES_SCHEMA_ID,
-        scope: "environment",
-        value: plan.merged,
-      },
-    ],
-  });
+/** What the tenant has deployed: every pipeline's object id by customId, and the route list. Each is
+ * null when that read failed, so a screen can say "could not read" instead of "nothing deployed". */
+export interface TenantDeployState {
+  pipelines: Map<string, string> | null;
+  routing: RoutingEntry[] | null;
 }
 
-/** Restores a backed-up pipeline value. Updates the live object (version-checked) when there is
- * one, otherwise re-creates it. Replaces the whole value -- anything added since is lost. */
-export async function restorePipeline(
-  live: LivePipeline | null,
-  value: LivePipelineValue,
+/** The two small settings reads every status view needs, as one. Never throws. */
+export async function readTenantDeployState(): Promise<TenantDeployState> {
+  const [pipelines, routing] = await Promise.allSettled([
+    readPipelineIndex(),
+    readRouting(),
+  ]);
+  return {
+    pipelines: pipelines.status === "fulfilled" ? pipelines.value : null,
+    routing:
+      routing.status === "fulfilled"
+        ? routing.value.value.routingEntries
+        : null,
+  };
+}
+
+/** Version-checked update of a settings object when `live` is given (a concurrent edit is rejected by
+ * the platform, not overwritten), otherwise a create. Replaces the whole value. */
+async function upsertSetting(
+  schemaId: string,
+  live: { objectId: string; updateToken: string } | null,
+  value: object,
 ): Promise<void> {
   if (live) {
     await settingsObjectsClient.putSettingsObjectByObjectId({
@@ -135,8 +126,35 @@ export async function restorePipeline(
     return;
   }
   await settingsObjectsClient.postSettingsObjects({
-    body: [{ schemaId: PIPELINES_SCHEMA_ID, scope: "environment", value }],
+    body: [{ schemaId, scope: "environment", value }],
   });
+}
+
+/** Writes the planned pipeline. Update is version-checked via the token captured at read time;
+ * a concurrent edit surfaces as an error instead of being overwritten (D11.4). Does NOT touch
+ * routing -- that is a separate, explicitly confirmed action (D6b). */
+export async function writePipeline(
+  plan: DeployPlan,
+  live: LivePipeline | null,
+): Promise<void> {
+  if (plan.mode === "update" && !live)
+    throw new Error(
+      "Update plan without a live pipeline -- re-read and re-plan.",
+    );
+  await upsertSetting(
+    PIPELINES_SCHEMA_ID,
+    plan.mode === "update" ? live : null,
+    plan.merged,
+  );
+}
+
+/** Restores a backed-up pipeline value. Updates the live object (version-checked) when there is
+ * one, otherwise re-creates it. Replaces the whole value -- anything added since is lost. */
+export function restorePipeline(
+  live: LivePipeline | null,
+  value: LivePipelineValue,
+): Promise<void> {
+  return upsertSetting(PIPELINES_SCHEMA_ID, live, value);
 }
 
 /** Deletes the app's pipeline (version-checked). The caller must remove its route first: a routing
@@ -199,66 +217,21 @@ export async function readRouting(): Promise<LiveRouting> {
 
 /** Version-checked write of the full routing entry list (D6b). A concurrent edit is rejected by
  * the platform rather than overwritten. */
-export async function writeRouting(
+export function writeRouting(
   live: LiveRouting,
   entries: RoutingEntry[],
 ): Promise<void> {
-  if (live.exists === false) {
-    await settingsObjectsClient.postSettingsObjects({
-      body: [
-        {
-          schemaId: ROUTING_SCHEMA_ID,
-          scope: "environment",
-          value: { ...live.value, routingEntries: entries },
-        },
-      ],
-    });
-    return;
-  }
-  await settingsObjectsClient.putSettingsObjectByObjectId({
-    objectId: live.objectId,
-    body: {
-      value: { ...live.value, routingEntries: entries },
-      updateToken: live.updateToken,
-    },
-  });
-}
-
-/** Turns an SDK request error into text that includes the platform's constraint violations --
- * "Schema validation failed" alone says nothing about which field was rejected. */
-export function describeWriteError(e: unknown): string {
-  if (!(e instanceof Error)) return String(e);
-  const err = (
-    e as {
-      body?: {
-        error?: {
-          message?: string;
-          constraintViolations?: { path?: string; message?: string }[];
-        };
-      };
-    }
-  ).body?.error;
-  const violations = (err?.constraintViolations ?? []).map(
-    (v) => `${v.path ? `${v.path}: ` : ""}${v.message ?? "invalid"}`,
-  );
-  return violations.length > 0
-    ? `${e.message} -- ${violations.join("; ")}`
-    : e.message;
+  return restoreRouting(live, { ...live.value, routingEntries: entries });
 }
 
 /** Restores a backed-up routing object (version-checked against the token read just before). */
-export async function restoreRouting(
+export function restoreRouting(
   live: LiveRouting,
   value: LiveRouting["value"],
 ): Promise<void> {
-  if (live.exists === false) {
-    await settingsObjectsClient.postSettingsObjects({
-      body: [{ schemaId: ROUTING_SCHEMA_ID, scope: "environment", value }],
-    });
-    return;
-  }
-  await settingsObjectsClient.putSettingsObjectByObjectId({
-    objectId: live.objectId,
-    body: { value, updateToken: live.updateToken },
-  });
+  return upsertSetting(
+    ROUTING_SCHEMA_ID,
+    live.exists === false ? null : live,
+    value,
+  );
 }

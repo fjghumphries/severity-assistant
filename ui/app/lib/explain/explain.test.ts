@@ -87,6 +87,21 @@ describe("explain", () => {
     );
   });
 
+  it("flags a miss on the target apart from a miss on the labels", () => {
+    const r = explain(
+      [
+        def("d", "CPU", "3"),
+        exc("other-event", "Memory", "1", 1, [["bu", "pay"]]),
+        exc("other-labels", "CPU", "1", 2, [["bu", "pay"]]),
+      ],
+      registry(),
+      input({ bu: "retail" }),
+    );
+    // An exception for another event is not listed; one for this event whose labels differ is.
+    expect(r.exceptions.map((l) => l.rule.rule_id)).toEqual(["other-labels"]);
+    expect(r.exceptions[0].targetMiss).toBe(false);
+  });
+
   it("lets the last matching exception win", () => {
     const rules = [
       def("d", "CPU", "3"),

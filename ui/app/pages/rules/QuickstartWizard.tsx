@@ -19,6 +19,7 @@ import { AppTable } from "../../components/AppTable";
 import { Notice } from "../../components/Notice";
 import { StepRow } from "../../components/StepRow";
 import { SeverityBadge, severityText } from "../../components/SeverityBadge";
+import { SEVERITY_LEVELS } from "../../lib/severity";
 import {
   buildQuickstartRows,
   quickstartRules,
@@ -31,7 +32,7 @@ import {
   type QuickstartWindow,
 } from "../../lib/types/discovery";
 import { buildDiscoveryQuery } from "../../lib/queries/discovery";
-import { discoveryColumns } from "../../lib/queries/discoveryColumns";
+import type { RoleColumnDef } from "../../lib/queries/discoveryColumns";
 import { quickstartScope } from "../../lib/rules/quickstartScope";
 import {
   useProfileId,
@@ -39,10 +40,13 @@ import {
 } from "../../lib/config/ProfileContext";
 import type { RoleRegistry } from "../../lib/types/registry";
 import type { Rule } from "../../lib/types/rule";
+import { useSaveHandler } from "./shared";
 
 interface Props {
   rules: Rule[];
   registry: RoleRegistry;
+  /** The discovery columns for this registry, as `useDiscovery` computed them. */
+  columns: RoleColumnDef[];
   detectorName: (id: string) => string;
   /** False for a detector that no longer exists or cannot be read. */
   detectorKnown: (id: string) => boolean;
@@ -67,6 +71,7 @@ const KIND_LABEL = {
 export const QuickstartWizard = ({
   rules,
   registry,
+  columns: discoveryCols,
   detectorName,
   detectorKnown,
   persist,
@@ -76,8 +81,8 @@ export const QuickstartWizard = ({
   const [choices, setChoices] = useState<QuickstartChoices>({});
   const [query, setQuery] = useState("");
   const [includeSystem, setIncludeSystem] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { saveState, saveError: error, run: save } = useSaveHandler(persist);
+  const saving = saveState === "saving";
 
   // The events this profile would take, read only when the user selects Run: the scan grows with
   // the period and the matcher does not reduce it (about 100 GB for 30 days on a large tenant).
@@ -92,10 +97,9 @@ export const QuickstartWizard = ({
     query: string;
     period: QuickstartWindow;
   } | null>(null);
-  const columns0 = useMemo(() => discoveryColumns(registry), [registry]);
   const pendingQuery =
     scope && scope.kind !== "no-matcher"
-      ? buildDiscoveryQuery(period, columns0, scope.filter)
+      ? buildDiscoveryQuery(period, discoveryCols, scope.filter)
       : null;
   const dql = useDql<DiscoveryRow>(
     ran?.query ?? "fetch dt.davis.events | limit 0",
@@ -169,15 +173,7 @@ export const QuickstartWizard = ({
     });
 
   const create = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      await persist([...rules, ...result.rules]);
-      onClose();
-    } catch (e) {
-      setError((e as Error).message);
-      setSaving(false);
-    }
+    if (await save([...rules, ...result.rules])) onClose();
   };
 
   const options = (row: QuickstartRow) => (
@@ -188,7 +184,7 @@ export const QuickstartWizard = ({
           Same as it arrives ({severityText(row.arrived)})
         </Select.Option>
       )}
-      {["1", "2", "3", "4", "5"].map((s) => (
+      {SEVERITY_LEVELS.map((s) => (
         <Select.Option key={s} value={s}>
           {severityText(s)}
         </Select.Option>
@@ -391,7 +387,7 @@ export const QuickstartWizard = ({
                     <Select.Option value={SAME}>
                       Same as it arrives
                     </Select.Option>
-                    {["1", "2", "3", "4", "5"].map((s) => (
+                    {SEVERITY_LEVELS.map((s) => (
                       <Select.Option key={s} value={s}>
                         {severityText(s)}
                       </Select.Option>

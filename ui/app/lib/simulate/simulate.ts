@@ -16,7 +16,8 @@
  *    blast radius, since a problem takes the most severe of its events.
  */
 
-import { eventNameMatches } from "../rules/eventNameMatch";
+import { eventNameMatches, matchOf } from "../rules/eventNameMatch";
+import { roleValueMatches } from "../rules/roleValue";
 import {
   columnOfRole,
   slotColumns,
@@ -25,12 +26,7 @@ import {
 
 import type { DiscoveryRow, RoleColumn } from "../types/discovery";
 import type { RoleRegistry } from "../types/registry";
-import {
-  effectiveEventNameMatch,
-  getConditions,
-  isException,
-  Rule,
-} from "../types/rule";
+import { byOrder, getConditions, isException, Rule } from "../types/rule";
 
 export interface SkippedRule {
   rule_id: string;
@@ -70,7 +66,6 @@ interface EvaluableRule {
 
 function evaluable(
   rules: Rule[],
-  registry: RoleRegistry,
   columns: readonly RoleColumnDef[],
 ): { ok: EvaluableRule[]; skipped: SkippedRule[] } {
   const ok: EvaluableRule[] = [];
@@ -116,11 +111,10 @@ function matchesRow(e: EvaluableRule, row: DiscoveryRow): boolean {
   const target = e.rule.event_name;
   if (target !== null) {
     const name = row["event.name"];
-    if (!eventNameMatches(effectiveEventNameMatch(e.rule), target, name))
-      return false;
+    if (!eventNameMatches(matchOf(e.rule), target, name)) return false;
   }
-  return e.checks.every(
-    ([column, expected]) => (row[column] ?? "") === expected,
+  return e.checks.every(([column, expected]) =>
+    roleValueMatches(row[column], expected),
   );
 }
 
@@ -132,12 +126,12 @@ export function simulate(
   columns: readonly RoleColumnDef[] = slotColumns(registry),
 ): SimulationResult {
   const active = allRules.filter((r) => r.enabled);
-  const { ok, skipped } = evaluable(active, registry, columns);
+  const { ok, skipped } = evaluable(active, columns);
 
   const defaults = ok.filter((e) => !isException(e.rule));
   const exceptions = ok
     .filter((e) => isException(e.rule))
-    .sort((a, b) => (a.rule.order ?? 0) - (b.rule.order ?? 0));
+    .sort((a, b) => byOrder(a.rule, b.rule));
 
   const fallback = registry.defaultSeverity;
   const transitions = new Map<string, Transition>();

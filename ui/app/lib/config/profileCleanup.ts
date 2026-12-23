@@ -1,13 +1,9 @@
 import { stateClient } from "@dynatrace-sdk/client-state";
 
+import { isMissingKey } from "./appStateErrors";
 import { DEFAULT_PROFILE_ID, rulesKeyFor } from "./profiles";
 
 export type CleanupResult = "deleted" | "cleared";
-
-/** True for the "no such key" answer, which means there is nothing left to clean up. */
-function isMissingKey(e: unknown): boolean {
-  return /unknown key|not found/i.test((e as Error)?.message ?? "");
-}
 
 /**
  * Removes a deleted profile's stored rules so nothing is left behind in App State. Deletes the key;

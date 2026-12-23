@@ -4,6 +4,7 @@ import {
   uniqueColumns,
   type RoleColumnDef,
 } from "./discoveryColumns";
+import { tagValueExpr } from "./dqlFields";
 
 /**
  * The one combined discovery query the whole app is built around.
@@ -27,7 +28,7 @@ import {
  */
 export function buildDiscoveryQuery(
   window: DiscoveryWindow | QuickstartWindow = "2h",
-  columns: readonly RoleColumnDef[] = defaultColumns(),
+  columns: readonly RoleColumnDef[] = slotColumns(null),
   /** A DQL condition keeping only some events (the Quickstart's profile scope). It narrows the
    * result, not the bytes scanned. */
   filter: string | null = null,
@@ -36,8 +37,7 @@ export function buildDiscoveryQuery(
   const width = Math.max(...cols.map((c) => c.column.length));
   const adds = cols
     .map(
-      ({ column, field }) =>
-        `${column.padEnd(width)} = coalesce(arrayFirst(${field}), toString(${field}))`,
+      ({ column, field }) => `${column.padEnd(width)} = ${tagValueExpr(field)}`,
     )
     .join(",\n            ");
   const where = filter ? `\n| filter ${filter}` : "";
@@ -49,9 +49,4 @@ export function buildDiscoveryQuery(
 | summarize c = count(), by:{event.name, ${[...cols.map((c) => c.column), "event.severity", "event.type", "detector"].join(", ")}}
 | sort c desc
 | limit 2000`;
-}
-
-/** The original four fixed columns on their original fields (no registry). */
-function defaultColumns(): RoleColumnDef[] {
-  return slotColumns(null);
 }

@@ -4,7 +4,7 @@ A Dynatrace app for setting **`event.severity`** on Dynatrace events from rules 
 You say how severe an event is, optionally depending on labels such as business unit, application, tier
 or team; the app generates and maintains the OpenPipeline pipeline for Dynatrace events that applies the rules.
 
-[![The Rules screen with All profiles selected: every rule and exception across profiles, with filters, and each severity as a coloured chip, fixed or by value such as Critical >= 70, Major >= 60](rules_screenshot.png)](rules_screenshot.png)
+[![The Rules screen with All profiles selected: every rule and exception across profiles, with filters, and each severity as a coloured chip, fixed or by value such as Critical >= 70, Major >= 60](docs/images/screenshot-rules-all-profiles.png)](docs/images/screenshot-rules-all-profiles.png)
 
 > **Field created and maintained, not a supported Dynatrace product.** Use a non-production tenant first. Questions
 > and feedback go to this repository's issues.
@@ -72,15 +72,15 @@ how serious it is by business unit, application, environment and the measured va
 
 **Rules for a profile, with an exception** (here Stage = dev sets Major):
 
-[![Rules for a profile: rows per event or detector with their severity, and one exception on Stage = dev that sets Major](screenshot-rules-exception.png)](screenshot-rules-exception.png)
+[![Rules for a profile: rows per event or detector with their severity, and one exception on Stage = dev that sets Major](docs/images/screenshot-rules-exception.png)](docs/images/screenshot-rules-exception.png)
 
 **Editing a rule**, with a severity read from a number in the event and a test against a real description:
 
-[![The rule editor for a by-value rule: event name, severity from a number in the event, the pattern and its test, and thresholds for Critical and Major](screenshot-rule-editor.png)](screenshot-rule-editor.png)
+[![The rule editor for a by-value rule: event name, severity from a number in the event, the pattern and its test, and thresholds for Critical and Major](docs/images/screenshot-rule-editor.png)](docs/images/screenshot-rule-editor.png)
 
 **Validate**: what the app changed, and how severities flow from arrival to result:
 
-[![The Validate screen: counts of processed and modified events, events over time, and a flow diagram from arrived severity through rule or exception to the final severity](screenshot-validate.png)](screenshot-validate.png)
+[![The Validate screen: counts of processed and modified events, events over time, and a flow diagram from arrived severity through rule or exception to the final severity](docs/images/screenshot-validate.png)](docs/images/screenshot-validate.png)
 
 ## Limits
 
@@ -198,7 +198,7 @@ see the real state but cannot change it. For people who only look, drop `setting
 
 **Cost.** Using the app consumes query capacity: it queries events when you open it. The rule
 screens and label fill rates look at the last two hours; the Validate screen looks at 24 hours by default
-(a few GB scanned on a busy tenant) and offers other windows. Shouldn't amount to much
+(a few GB scanned on a busy tenant) and offers other windows. This should not amount to much.
 
 The app id is `my.severity.assistant`.
 
@@ -214,7 +214,7 @@ Installing needs the `app-engine:apps:install` permission. A custom app's id mus
 
 ### Option B: from source
 
-Needs Node.js 24 and the Dynatrace App Toolkit (installed by `npm install`).
+Needs Node.js 24 (what CI and the releases use; the toolkit's newest versions also support Node 26 and recommend it, untested here) and the Dynatrace App Toolkit (installed by `npm install`).
 
 ```bash
 git clone https://github.com/fjghumphries/severity-assistant.git

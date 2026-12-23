@@ -1,6 +1,7 @@
 import { stateClient } from "@dynatrace-sdk/client-state";
 
 import type { RoleRegistry } from "../types/registry";
+import { isMissingKey } from "./appStateErrors";
 import type { ProfileRules } from "./labelImpact";
 import { listProfiles, rulesKeyFor } from "./profiles";
 import { normalizeRuleRecord } from "./rulesSerialization";
@@ -10,9 +11,37 @@ export interface ProfileRulesRead extends ProfileRules {
   failed: boolean;
 }
 
-/** True for the "no such key" answer: the profile has simply never saved a rule. */
-function isMissingKey(e: unknown): boolean {
-  return /unknown key|not found/i.test((e as Error)?.message ?? "");
+/** Reads one profile's stored rules. A missing key counts as no rules; any other failure is flagged. */
+async function readProfileRules(p: {
+  id: string;
+  name: string;
+}): Promise<ProfileRulesRead> {
+  try {
+    const res = await stateClient.getAppState({ key: rulesKeyFor(p.id) });
+    const parsed = JSON.parse(res.value || "[]") as Record<string, unknown>[];
+    return {
+      profileId: p.id,
+      profileName: p.name,
+      rules: parsed.map(normalizeRuleRecord),
+      failed: false,
+    };
+  } catch (e) {
+    return {
+      profileId: p.id,
+      profileName: p.name,
+      rules: [],
+      failed: !isMissingKey(e),
+    };
+  }
+}
+
+/** Reads one profile's stored rules (one App State read); null when the registry has no such profile. */
+export async function readProfileRulesChecked(
+  registry: RoleRegistry,
+  profileId: string,
+): Promise<ProfileRulesRead | null> {
+  const p = listProfiles(registry).find((x) => x.id === profileId);
+  return p ? readProfileRules(p) : null;
 }
 
 /** Reads every profile's stored rules. A missing key counts as no rules; any other failure is
@@ -20,30 +49,7 @@ function isMissingKey(e: unknown): boolean {
 export async function readAllRulesChecked(
   registry: RoleRegistry,
 ): Promise<ProfileRulesRead[]> {
-  return Promise.all(
-    listProfiles(registry).map(async (p) => {
-      try {
-        const res = await stateClient.getAppState({ key: rulesKeyFor(p.id) });
-        const parsed = JSON.parse(res.value || "[]") as Record<
-          string,
-          unknown
-        >[];
-        return {
-          profileId: p.id,
-          profileName: p.name,
-          rules: parsed.map(normalizeRuleRecord),
-          failed: false,
-        };
-      } catch (e) {
-        return {
-          profileId: p.id,
-          profileName: p.name,
-          rules: [],
-          failed: !isMissingKey(e),
-        };
-      }
-    }),
-  );
+  return Promise.all(listProfiles(registry).map(readProfileRules));
 }
 
 /** Reads every profile's stored rules (a missing key counts as no rules). */

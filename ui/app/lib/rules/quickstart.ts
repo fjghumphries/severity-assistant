@@ -16,8 +16,11 @@ import {
 } from "../types/rule";
 import { matchOf, targetText, type EventNameMatch } from "./eventNameMatch";
 import { suggestNamePatterns } from "./namePatterns";
-import { validateRule } from "../config/validateRule";
-import { findDuplicateDefaultTargets } from "../config/validateRule";
+import {
+  findDuplicateDefaultTargets,
+  SEVERITY_RE,
+  validateRule,
+} from "../config/validateRule";
 
 export type QuickstartKind = "detector" | "event" | "pattern";
 
@@ -199,7 +202,7 @@ export function quickstartRules(
     const choice = choices[row.key];
     if (!choice || row.existing) continue;
     const severity = choice === "same" ? row.arrived : choice;
-    if (!severity || !/^[1-5]$/.test(severity)) {
+    if (!severity || !SEVERITY_RE.test(severity)) {
       issues.push(`${row.label}: no severity to use (it arrives without one).`);
       continue;
     }

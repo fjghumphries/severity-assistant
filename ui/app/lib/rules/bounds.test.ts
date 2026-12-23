@@ -1,8 +1,11 @@
 import {
   allBoundsSet,
   boundsProblem,
+  formatThresholdBoundsInput,
   parseBounds,
+  parseThresholdBoundsInput,
   summarizeBounds,
+  thresholdBoundsProblem,
 } from "./bounds";
 
 describe("threshold bounds", () => {
@@ -35,5 +38,36 @@ describe("threshold bounds", () => {
   it("summarises for display", () => {
     expect(summarizeBounds("70,,,")).toBe("Critical >= 70");
     expect(summarizeBounds("50,20,10,5")).toContain("else Information");
+  });
+});
+
+describe("threshold bounds as typed", () => {
+  it("round-trips the stored string through the four inputs", () => {
+    expect(parseThresholdBoundsInput("50,20,10,5")).toEqual([
+      "50",
+      "20",
+      "10",
+      "5",
+    ]);
+    expect(parseThresholdBoundsInput("70,,,")).toEqual(["70", "", "", ""]);
+    expect(parseThresholdBoundsInput(null)).toEqual(["", "", "", ""]);
+    expect(formatThresholdBoundsInput(["70", "", "", ""])).toBe("70,,,");
+  });
+
+  it("keeps text that is not a number, so the problem can be shown", () => {
+    expect(parseThresholdBoundsInput("a,,,")[0]).toBe("a");
+    expect(thresholdBoundsProblem(["a", "", "", ""])).toBe(
+      "values must be numbers",
+    );
+  });
+
+  it("agrees with the stored-format check", () => {
+    expect(thresholdBoundsProblem(["", "", "", ""])).toBe(
+      "set at least one value",
+    );
+    expect(thresholdBoundsProblem(["50", "20", "10", "5"])).toBeNull();
+    expect(thresholdBoundsProblem(["20", "50", "", ""])).toBe(
+      boundsProblem("20,50,,"),
+    );
   });
 });

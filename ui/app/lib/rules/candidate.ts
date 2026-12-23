@@ -15,6 +15,7 @@ import {
 } from "../config/validateRule";
 import type { RoleRegistry } from "../types/registry";
 import {
+  byOrder,
   emptyRule,
   generateRuleId,
   isException,
@@ -169,10 +170,7 @@ export function swapOrder(rules: Rule[], aId: string, bId: string): Rule[] {
  */
 export function removeRule(rules: Rule[], ruleId: string): Rule[] {
   const remaining = rules.filter((r) => r.rule_id !== ruleId);
-  const exceptions = remaining
-    .filter(isException)
-    .slice()
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const exceptions = remaining.filter(isException).slice().sort(byOrder);
   const renumbered = new Map(exceptions.map((r, i) => [r.rule_id, i]));
   return remaining.map((r) =>
     renumbered.has(r.rule_id)

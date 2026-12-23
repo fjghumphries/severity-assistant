@@ -129,37 +129,43 @@ Dynatrace provides TypeScript client SDKs to interact with platform services. Ea
 ### Commands
 
 ```bash
-npm run start            # Start dev server with hot reload (opens browser automatically)
+npm run start -- --environment-url https://<environment-id>.apps.dynatrace.com/   # Dev server with hot reload
 npm run build            # Compile and bundle the app into dist/
-npm run deploy           # Build and deploy to the environment in app.config.json
+npm run deploy -- --environment-url https://<environment-id>.apps.dynatrace.com/  # Build and deploy
 npm run lint             # Run ESLint across the entire project
-npm run create:function  # Scaffold a new backend function (Dynatrace JS runtime)
-npm run create:action    # Scaffold a new Action (extends Dynatrace platform actions)
-npm run update           # Update dt-app and SDK dependencies to latest compatible versions
+npx tsc --noEmit -p ui/tsconfig.json   # Type check
+npx jest                 # Unit tests
+npm run release          # Verify a release build with the debug tooling removed (see CONTRIBUTING.md)
 ```
 
 ### Configuration
 
 - **App Metadata**: `app.config.json` defines app name, ID, version, and required scopes
-- **Environment URL**: Set `environmentUrl` in `app.config.json` to target Dynatrace environment
+- **Environment URL**: `app.config.json` holds a placeholder `environmentUrl`; pass your own with `--environment-url` rather than committing one
 - **Scopes**: Add required permissions to `app.config.json` `scopes` array (e.g., `storage:logs:read`, `document:documents:read`, `document:documents:write`, `state:app-states:read`, `state:app-states:write`)
 
 ## Source Structure
 
 ```text
-app.config.json              # App metadata: name, ID, version, environmentUrl, scopes
+app.config.json              # App metadata: name, ID, version, environmentUrl (placeholder), scopes
 package.json                 # npm scripts and dependencies
 eslint.config.mjs            # ESLint flat config (security + Strato import rules)
+scripts/                     # release.mjs (debug-free release build), bundle checks
+docs/images/                 # Screenshots used by the README
 ui/
   main.tsx                   # React app entry point (ReactDOM.createRoot)
-  tsconfig.json              # TypeScript config for UI code
+  tsconfig.json              # TypeScript config for UI code (strict)
   app/
-    App.tsx                  # Root component: router setup and route definitions
-    components/
-      Header.tsx             # Top nav bar: app title and navigation links
-    pages/
-      Home.tsx               # "/" route — landing page
-      Data.tsx               # "/data" route — DQL query example
+    App.tsx                  # Root component: providers, router and route definitions
+    components/              # Shared UI pieces (header, tables, notices, KPI cards, ...)
+    pages/                   # One file per route (Profiles, Rules, Pipeline, Results, Settings, Setup, Help)
+      profiles/ rules/ pipeline/ results/ settings/ help/   # Pieces of each screen
+    lib/
+      compiler/              # Pure Rule[] -> OpenPipeline pipeline compiler (no SDK imports)
+      deploy/                # Planner (diff, owned vs foreign), live read/write, route control
+      config/                # Registry, profiles, rules in App State; fleet-wide reads
+      rules/ queries/ monitor/ simulate/ explain/ fleet/ backup/ feedback/ types/
+    debug/                   # Test-cycle tooling; removed from releases by scripts/release.mjs
   assets/                    # Static images and SVGs bundled with the app
 ```
 
@@ -186,13 +192,12 @@ ESLint is configured in `eslint.config.mjs` using the flat config format. The fo
 
 | File pattern | Notes |
 | --- | --- |
-| `**/*.ts`, `**/*.tsx` (excluding `.action.*`, `.widget.*`, `.test.*`) | Full strict rule set including type-checked TypeScript rules |
-| `**/*.action.ts`, `**/*.widget.tsx` | Same base rules; unsafe TypeScript access rules downgraded to warnings to accommodate the Dynatrace JS runtime environment |
+| `**/*.ts`, `**/*.tsx` (excluding `.test.*`) | Full strict rule set including type-checked TypeScript rules |
 
 Run `npm run lint` locally before pushing to catch violations early.
 
 ## Common Tasks
 
-- **Add Route**: Update `Routes` in [ui/app/App.tsx](ui/app/App.tsx) and add nav item to [ui/app/components/Header.tsx](ui/app/components/Header.tsx)
+- **Add Route**: Update `Routes` in [ui/app/App.tsx](ui/app/App.tsx) and add a tab to [ui/app/components/Header.tsx](ui/app/components/Header.tsx)
 - **Query Data**: Use `useDql` hook with DQL query string (Dynatrace Query Language)
 - **Style Components**: Import from `@dynatrace/strato-design-tokens/{colors,borders,box-shadows}` for design tokens

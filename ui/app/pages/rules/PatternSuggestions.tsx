@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errorText";
 import React, { useState } from "react";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
@@ -47,7 +48,9 @@ export const PatternSuggestions = ({ eventName, onPick }: Props) => {
     setState({ status: "loading" });
     fetchPatternSuggestions(w, eventName)
       .then((suggestions) => setState({ status: "ready", suggestions }))
-      .catch((e: Error) => setState({ status: "error", message: e.message }));
+      .catch((e: Error) =>
+        setState({ status: "error", message: errorText(e) }),
+      );
   };
 
   return (

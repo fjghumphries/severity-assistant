@@ -5,9 +5,15 @@
  * confirmed choice.
  */
 
+import { dqlStringLiteral } from "../compiler/keys";
+
 /** Takes only events carrying `sa.optin = "true"`: nothing, until something upstream marks events.
  * Checked against the tenant's processor preview: matches an event with the field, not without. */
 export const SAFE_DEFAULT_MATCHER = 'matchesValue(sa.optin, "true")';
+
+/** A matcher that takes the events whose `field` equals `value` (case-insensitive, as the pipeline does). */
+export const labelMatcher = (field: string, value: string): string =>
+  `matchesValue(${field}, ${dqlStringLiteral(value.trim())})`;
 
 export type MatcherPreset = "custom" | "all";
 

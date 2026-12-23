@@ -6,11 +6,12 @@
  * before routing because a route to a stale pipeline is the more misleading state.
  */
 
+import type { RouteStateName } from "./routing";
+
 /** How the deployed pipeline compares with what the saved rules and settings compile to. */
 export type DeployKind = "errors" | "not-deployed" | "pending" | "in-sync";
 
-export type RouteKind =
-  "absent" | "disabled" | "shadowed" | "live" | "outdated";
+export type RouteKind = RouteStateName;
 
 export interface NextStepInput {
   /** Null until the live pipeline has been read, so the banner never flashes a wrong state. */

@@ -103,6 +103,18 @@ describe("simulate", () => {
     expect(r.matchedEvents).toBe(2);
   });
 
+  test("role values match regardless of case, as the pipeline's matchesValue does", () => {
+    const upper = [row("CPU", "Trading", "PROD", "3", 4)];
+    const ex = setConditions(
+      rule({ event_name: "CPU", severity: "4", order: 0 }),
+      [
+        { role: "business_unit", value: "trading" },
+        { role: "stage", value: "prod" },
+      ],
+    );
+    expect(simulate(upper, [ex], registry).matchedEvents).toBe(4);
+  });
+
   test("contains matching on the event name", () => {
     const r = simulate(
       rows,

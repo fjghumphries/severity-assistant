@@ -1,39 +1,15 @@
 import { useRef } from "react";
 import { useAppState, useSetAppState } from "@dynatrace-sdk/react-hooks";
-import { isNotFound } from "@dynatrace-sdk/client-state";
 import { Rule } from "../types/rule";
+import { looksLikeMissingKey } from "./appStateErrors";
 import { useProfileId } from "./ProfileContext";
-import { DEFAULT_RULES_KEY, rulesKeyFor } from "./profiles";
+import { rulesKeyFor } from "./profiles";
 import { normalizeRuleRecord } from "./rulesSerialization";
 import { notifyStateChanged, useRefetchOnStateChange } from "./stateEvents";
 
 /**
- * App-wide (cross-user) state key holding the full rule set, serialised as a single JSON array.
- *
- * Originally a Grail lookup table written via `lookup:upload`, moved to App State (mirroring
- * `useRegistry.ts`) because the lookup-table write path needed an undocumented multipart API, a
- * server-side app function, AND a path-scoped IAM policy grant from a tenant admin -- friction
- * every future customer install would hit again. App State needs only the
- * `state:app-states:read`/`:write` scopes already declared for the role registry, and ~2,000
- * rules at ~500 bytes each is well inside the 10 MB per-value limit. Trade-off accepted: rules
- * are no longer queryable via DQL `load` in a Notebook -- the app's own Rules tab is the
- * intended way to inspect them.
- */
-export const RULES_STATE_KEY = DEFAULT_RULES_KEY;
-
-/** See `useRegistry.ts` -- same footgun, same fix: match "unknown key" text, not just the
- * SDK's `isNotFound` type guard, which did not reliably match a genuine 404 in testing. */
-function looksLikeMissingKey(
-  message: string | undefined,
-  errorDetails: unknown,
-): boolean {
-  if (message && /unknown key/i.test(message)) return true;
-  return isNotFound(errorDetails);
-}
-
-/**
  * Reads the rule set from the App State Service. Returns an empty array (not an error) when
- * nothing has been saved yet -- first-run, before `initialise` has created it.
+ * nothing has been saved yet (the profile has no rules).
  */
 export function useRules() {
   // Rules are stored per profile; the default profile keeps the original key.

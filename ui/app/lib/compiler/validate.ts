@@ -16,11 +16,22 @@ export const MAX_LOOKUP_BYTES = 100_000;
 export const WARN_LOOKUP_BYTES = 80_000;
 const MAX_MATCHER_CHARS = 4096;
 const MAX_SCRIPT_CHARS = 8192;
-const MAX_DESCRIPTION_CHARS = 512;
+/** The platform's limit on a processor description; `wording.ts` clips below it. */
+export const MAX_DESCRIPTION_CHARS = 512;
 
 export interface CompilerValidation {
   errors: ValidationIssue[];
   warnings: ValidationIssue[];
+}
+
+/** Total size of every inline-lookup table: the figure the 100 KB platform limit applies to. */
+export function lookupBytes(processors: Processor[]): number {
+  return processors
+    .filter((p) => p.type === "inlineLookup")
+    .reduce(
+      (sum, p) => sum + (p.inlineLookup?.inlineLookupTable.length ?? 0),
+      0,
+    );
 }
 
 /**
@@ -64,21 +75,16 @@ export function validateCompiledPipeline(
     });
   }
 
-  const lookupBytes = processors
-    .filter((p) => p.type === "inlineLookup")
-    .reduce(
-      (sum, p) => sum + (p.inlineLookup?.inlineLookupTable.length ?? 0),
-      0,
-    );
-  if (lookupBytes > MAX_LOOKUP_BYTES) {
+  const bytes = lookupBytes(processors);
+  if (bytes > MAX_LOOKUP_BYTES) {
     errors.push({
       field: "budget",
-      message: `Rule inline-lookup tables total ${lookupBytes} bytes, over the ${MAX_LOOKUP_BYTES}-byte platform limit.`,
+      message: `Rule inline-lookup tables total ${bytes} bytes, over the ${MAX_LOOKUP_BYTES}-byte platform limit.`,
     });
-  } else if (lookupBytes > WARN_LOOKUP_BYTES) {
+  } else if (bytes > WARN_LOOKUP_BYTES) {
     warnings.push({
       field: "budget",
-      message: `Rule inline-lookup tables total ${lookupBytes} bytes, approaching the ${MAX_LOOKUP_BYTES}-byte limit.`,
+      message: `Rule inline-lookup tables total ${bytes} bytes, approaching the ${MAX_LOOKUP_BYTES}-byte limit.`,
     });
   }
 

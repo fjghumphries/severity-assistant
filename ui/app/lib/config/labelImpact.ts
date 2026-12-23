@@ -1,4 +1,4 @@
-import type { RoleRegistry } from "../types/registry";
+import { usableRoles, type RoleRegistry } from "../types/registry";
 import { getConditions, type Rule } from "../types/rule";
 
 /** The rules of one profile, as read from App State. */
@@ -29,11 +29,7 @@ export function labelImpact(
   all: ProfileRules[],
 ): LabelImpact[] {
   const usable = (r: RoleRegistry) =>
-    new Map(
-      r.roles
-        .filter((x) => x.enabled && x.cardinality === "single")
-        .map((x) => [x.role, x.label]),
-    );
+    new Map(usableRoles(r.roles).map((x) => [x.role, x.label]));
   const before = usable(saved);
   const after = usable(draft);
   const draftById = new Map(draft.roles.map((r) => [r.role, r]));

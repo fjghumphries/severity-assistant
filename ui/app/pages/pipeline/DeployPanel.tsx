@@ -8,16 +8,17 @@ import {
 } from "@dynatrace/strato-components/typography";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Checkbox } from "@dynatrace/strato-components/forms";
-import { CriticalIcon } from "@dynatrace/strato-icons";
 
 import {
   describeChangeLine,
   describeChangeLines,
   type ChangeSummary,
 } from "../../lib/deploy/describe";
+import { describeFallback } from "../../lib/compiler/wording";
 import type { DeployPlan } from "../../lib/deploy/plan";
 import type { RoleRegistry } from "../../lib/types/registry";
 import { Notice } from "../../components/Notice";
+import { StatusLine, type StatusMessage } from "../../components/StatusLine";
 
 const Row = ({
   label,
@@ -57,11 +58,11 @@ const ChangeList = ({ summary }: { summary: ChangeSummary }) => {
 };
 
 const fallbackText = (registry: RoleRegistry): string => {
-  const { mode, value } = registry.defaultSeverity;
-  if (mode === "set") return `get severity ${value}`;
-  if (mode === "flag")
-    return `get severity ${value} and are flagged sa.unmatched`;
-  return "keep the severity they already have";
+  const setting = registry.defaultSeverity;
+  // Only the "leave" sentence differs from the pipeline's own wording.
+  return setting.mode === "leave"
+    ? "keep the severity they already have"
+    : describeFallback(setting);
 };
 
 interface Props {
@@ -79,7 +80,7 @@ interface Props {
   onConfirm: () => void;
   onCancel: () => void;
   onRefresh: () => void;
-  message: { ok: boolean; text: string } | null;
+  message: StatusMessage | null;
   /** True when the route is live: a write then changes real events at once, so it asks first. */
   needsConfirm: boolean;
   /** Set right after a successful publish: saves the pipeline that is now live as a backup file. */
@@ -205,15 +206,13 @@ export const DeployPanel = (p: Props) => {
         </Flex>
 
         {p.message && (
-          <Flex alignItems="center" gap={8}>
-            {!p.message.ok && <CriticalIcon />}
-            <Paragraph>{p.message.text}</Paragraph>
+          <StatusLine message={p.message}>
             {p.message.ok && p.onDownloadBackup && (
               <Button variant="default" onClick={p.onDownloadBackup}>
                 Download a backup of this published pipeline
               </Button>
             )}
-          </Flex>
+          </StatusLine>
         )}
       </Flex>
     </>

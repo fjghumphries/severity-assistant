@@ -9,6 +9,7 @@
  * single value (the app's labels, `event.name`); an array-valued field can hold both.
  */
 
+import { mappedRoles } from "../types/registry";
 import { tokenize, type Tok } from "./matcherText";
 
 type Lit =
@@ -41,9 +42,7 @@ export function singleValuedFieldsOf(
   }[],
 ): Set<string> {
   const out = new Set(WELL_KNOWN_SINGLE);
-  for (const r of roles)
-    if (r.enabled && r.cardinality === "single" && r.field.trim() !== "")
-      out.add(r.field.trim());
+  for (const r of mappedRoles(roles)) out.add(r.field.trim());
   return out;
 }
 

@@ -11,7 +11,7 @@
  *  - orphans, whose event or detector has no default of its own.
  */
 
-import { isException, Rule } from "../types/rule";
+import { byOrder, isException, Rule } from "../types/rule";
 import { eventTargetKey, matchOf, type EventNameMatch } from "./eventNameMatch";
 
 export type TargetKind = "event" | "detector";
@@ -63,8 +63,6 @@ const keyOf = (
   return null;
 };
 
-const byOrder = (a: Rule, b: Rule): number => (a.order ?? 0) - (b.order ?? 0);
-
 /**
  * Groups rules by target. `label` turns a group's target into its display name (a detector's
  * objectId is not readable), and decides the alphabetical order of the groups.
@@ -91,8 +89,10 @@ export function groupRules(
 
   const groups = [...map.values()];
   for (const g of groups) g.exceptions.sort(byOrder);
-  groups.sort((a, b) => label(a).localeCompare(label(b)));
-  return { groups, anyEvent: anyEvent.sort(byOrder) };
+  // Label once per group, not twice per comparison (a detector's name is a lookup).
+  const labelled = groups.map((g) => ({ g, text: label(g) }));
+  labelled.sort((a, b) => a.text.localeCompare(b.text));
+  return { groups: labelled.map((x) => x.g), anyEvent: anyEvent.sort(byOrder) };
 }
 
 export interface TreeSummary {

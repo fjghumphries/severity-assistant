@@ -9,14 +9,10 @@
  * event text, which is not an input here, so they are reported as undecided, never guessed.
  */
 
-import type { RoleRegistry } from "../types/registry";
-import { eventNameMatches } from "../rules/eventNameMatch";
-import {
-  effectiveEventNameMatch,
-  getConditions,
-  isException,
-  type Rule,
-} from "../types/rule";
+import { roleLabel, type RoleRegistry } from "../types/registry";
+import { eventNameMatches, matchOf } from "../rules/eventNameMatch";
+import { roleValueMatches } from "../rules/roleValue";
+import { byOrder, getConditions, isException, type Rule } from "../types/rule";
 
 export interface ExplainInput {
   eventName: string;
@@ -32,6 +28,8 @@ export interface ExplainLine {
   matches: boolean;
   /** Plain-language reason it matched, or the first thing that did not. */
   reason: string;
+  /** True when the rule missed because its event or detector does not fit (not its labels). */
+  targetMiss: boolean;
 }
 
 export type ExplainSource = "exception" | "default" | "no-rule";
@@ -51,12 +49,9 @@ export interface Explanation {
   summary: string;
 }
 
-const labelOf = (registry: RoleRegistry, role: string): string =>
-  registry.roles.find((r) => r.role === role)?.label ?? role;
-
 function targetFits(rule: Rule, input: ExplainInput): string | null {
   if (rule.event_name !== null) {
-    const match = effectiveEventNameMatch(rule);
+    const match = matchOf(rule);
     return eventNameMatches(match, rule.event_name, input.eventName)
       ? null
       : `the event name does not ${match === "exact" ? "equal" : match === "startsWith" ? "start with" : "contain"} "${rule.event_name}"`;
@@ -75,22 +70,19 @@ function evaluate(
   registry: RoleRegistry,
 ): ExplainLine {
   const miss = targetFits(rule, input);
-  if (miss) return { rule, matches: false, reason: miss };
+  if (miss) return { rule, matches: false, reason: miss, targetMiss: true };
 
   const parts: string[] = [];
   for (const c of getConditions(rule)) {
     if (c.role === null) continue;
-    const label = labelOf(registry, c.role);
+    const label = roleLabel(registry, c.role);
     const have = input.labels[c.role] ?? "";
     const want = c.value ?? "";
-    const ok =
-      want === ""
-        ? have === ""
-        : have.toLowerCase() === want.toLowerCase() && have !== "";
-    if (!ok) {
+    if (!roleValueMatches(have, want)) {
       return {
         rule,
         matches: false,
+        targetMiss: false,
         reason:
           want === ""
             ? `${label} is set (${have}), the rule needs it empty`
@@ -104,6 +96,7 @@ function evaluate(
   return {
     rule,
     matches: true,
+    targetMiss: false,
     reason: parts.length > 0 ? parts.join(" and ") : "applies to this event",
   };
 }
@@ -128,12 +121,10 @@ export function explain(
 
   const excLines = active
     .filter((r) => keyed(r) && isException(r))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .sort(byOrder)
     .map((r) => evaluate(r, input, registry))
     // An exception whose target does not fit the event is not worth listing.
-    .filter(
-      (l) => l.matches || !/^the event name|^it comes from/.test(l.reason),
-    );
+    .filter((l) => l.matches || !l.targetMiss);
 
   const winnerLine = [...excLines].reverse().find((l) => l.matches) ?? null;
 

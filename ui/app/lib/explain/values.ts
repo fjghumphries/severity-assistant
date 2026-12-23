@@ -15,14 +15,17 @@ export interface ValueOption {
   count: number;
 }
 
-/** The discovery column behind a label, or undefined when the live data does not carry it. */
-export function columnFor(
+/**
+ * The discovery column behind each label, or undefined when the live data does not carry it.
+ * Built once per registry: callers look up per role (and per row), and the column list does not change.
+ */
+export function roleColumns(
   registry: RoleRegistry,
-  role: string,
-): RoleColumn | undefined {
+): (role: string) => RoleColumn | undefined {
   // Rows here come from the Validate query, whose columns are the four fixed ones; a label with
   // no column among them has no values to offer (never an empty column, which reads as "not set").
-  return columnOfRole(slotColumns(registry), role);
+  const defs = slotColumns(registry);
+  return (role) => columnOfRole(defs, role);
 }
 
 export function labelValueOptions(
@@ -40,9 +43,10 @@ export function labelValueOptions(
   // Nothing seen for this event (a rare one): fall back to every event rather than offer nothing.
   const source = forEvent.length > 0 ? forEvent : rows;
 
+  const columnOf = roleColumns(registry);
   for (const role of roles) {
     const counts = new Map<string, number>();
-    const column = columnFor(registry, role);
+    const column = columnOf(role);
     if (column) {
       for (const r of source) {
         const v = r[column];

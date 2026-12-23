@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 
 import { Flex, Surface } from "@dynatrace/strato-components/layouts";
 import {
@@ -24,6 +24,7 @@ import {
   findExceptionOrderConflicts,
 } from "../../lib/config/validateRule";
 import type { EventCatalogueEntry } from "../../lib/queries/derive";
+import type { RoleColumnDef } from "../../lib/queries/discoveryColumns";
 import type { AnomalyDetectorOption } from "../../lib/queries/useAnomalyDetectors";
 import { removeRule, swapOrder } from "../../lib/rules/candidate";
 import {
@@ -33,11 +34,12 @@ import {
   type RuleTree,
   type TargetGroup,
 } from "../../lib/rules/group";
-import type { RoleRegistry } from "../../lib/types/registry";
+import { roleLabel, type RoleRegistry } from "../../lib/types/registry";
 import { getConditions, isException, type Rule } from "../../lib/types/rule";
 import {
   detectorIsDisabled,
   detectorStatus,
+  indexDetectors,
 } from "../../lib/rules/staleDetectors";
 import { QuickstartWizard } from "./QuickstartWizard";
 import { eventTargetKey, targetText } from "../../lib/rules/eventNameMatch";
@@ -50,6 +52,8 @@ interface Props {
   registry: RoleRegistry;
   detectorName: (id: string) => string;
   eventCatalogue: EventCatalogueEntry[];
+  /** The discovery columns for the profile's labels (from `useDiscovery`), reused by the Quickstart's own query. */
+  discoveryColumns: RoleColumnDef[];
   detectors: AnomalyDetectorOption[];
   /** False while the detectors load or reading them failed: a detector is then "unknown", not missing. */
   detectorsReadable: boolean;
@@ -68,12 +72,17 @@ function conditionsText(rule: Rule, registry: RoleRegistry): string {
   return getConditions(rule)
     .filter((c) => c.role !== null)
     .map((c) => {
-      const label =
-        registry.roles.find((r) => r.role === c.role)?.label ?? c.role;
+      const label = roleLabel(registry, c.role);
       return c.value ? `${label} = ${c.value}` : `${label} not set`;
     })
     .join(", ");
 }
+
+/** What "add an exception / set severity" on a row pre-fills in the editor. */
+const targetOf = (g: TargetGroup) =>
+  g.kind === "detector"
+    ? { detectorId: g.target }
+    : { eventName: g.target, eventNameMatch: g.match };
 
 interface ExceptionListProps {
   /** The exceptions to show, in the order they apply; the arrows move within this list. */
@@ -169,6 +178,7 @@ export const RulesTree = ({
   registry,
   detectorName,
   eventCatalogue,
+  discoveryColumns,
   detectors,
   detectorsReadable,
   persist,
@@ -181,10 +191,10 @@ export const RulesTree = ({
   const [editor, setEditorRequest] = useState<EditorRequest | null>(null);
   // A new key per opening, so one opening's choices can never carry into the next.
   const [editorOpening, setEditorOpening] = useState(0);
-  const setEditor = (req: EditorRequest | null) => {
+  const setEditor = useCallback((req: EditorRequest | null) => {
     if (req !== null) setEditorOpening((n) => n + 1);
     setEditorRequest(req);
-  };
+  }, []);
   const [quickstart, setQuickstart] = useState(false);
   const [deleting, setDeleting] = useState<{
     rule: Rule;
@@ -242,17 +252,17 @@ export const RulesTree = ({
     [shown, nameOf],
   );
 
-  const targetOf = (g: TargetGroup) =>
-    g.kind === "detector"
-      ? { detectorId: g.target }
-      : { eventName: g.target, eventNameMatch: g.match };
-
   const toggle = (rule: Rule) =>
     void run(
       rules.map((r) =>
         r.rule_id === rule.rule_id ? { ...r, enabled: !r.enabled } : r,
       ),
     );
+  // `toggle` closes over the latest rules and save handler; the table columns below are memoised,
+  // so they call it through this stable wrapper instead of capturing a stale copy.
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+  const toggleLatest = useCallback((rule: Rule) => toggleRef.current(rule), []);
   const move = (rule: Rule, neighbour: Rule) =>
     void run(swapOrder(rules, rule.rule_id, neighbour.rule_id));
   const confirmDelete = async () => {
@@ -270,172 +280,184 @@ export const RulesTree = ({
     onMove: move,
   };
 
-  const columns: DataTableColumnDef<Row>[] = [
-    {
-      id: "enabled",
-      header: "On",
-      accessor: (row: Row) => row.group.default?.enabled ?? false,
-      cell: ({ rowData }: { rowData: Row }) =>
-        rowData.group.default ? (
-          <Switch
-            value={rowData.group.default.enabled}
-            disabled={busy}
-            onChange={() =>
-              rowData.group.default && toggle(rowData.group.default)
-            }
-          />
-        ) : (
-          <></>
+  // Looked up once per row and cell, so indexed once per detector list.
+  const detectorIndex = useMemo(() => indexDetectors(detectors), [detectors]);
+
+  const detectorKnown = useCallback(
+    (id: string) =>
+      detectorsReadable && detectorStatus(id, detectorIndex, true) === "found",
+    [detectorIndex, detectorsReadable],
+  );
+
+  const columns: DataTableColumnDef<Row>[] = useMemo(
+    () => [
+      {
+        id: "enabled",
+        header: "On",
+        accessor: (row: Row) => row.group.default?.enabled ?? false,
+        cell: ({ rowData }: { rowData: Row }) =>
+          rowData.group.default ? (
+            <Switch
+              value={rowData.group.default.enabled}
+              disabled={busy}
+              onChange={() =>
+                rowData.group.default && toggleLatest(rowData.group.default)
+              }
+            />
+          ) : (
+            <></>
+          ),
+      },
+      {
+        id: "name",
+        header: "Event or anomaly detector",
+        accessor: "name",
+        minWidth: 300,
+        cell: ({ rowData }: { rowData: Row }) => (
+          <Flex alignItems="center" gap={8} flexWrap="wrap">
+            <Text>{rowData.name}</Text>
+            {rowData.group.kind === "detector" && (
+              <Chip color="neutral" size="condensed">
+                Detector
+              </Chip>
+            )}
+            {rowData.group.kind === "event" &&
+              rowData.group.match !== undefined &&
+              rowData.group.match !== "exact" && (
+                <span title="Matches every event whose name fits this pattern, ignoring case">
+                  <Chip color="primary" size="condensed">
+                    Pattern
+                  </Chip>
+                </span>
+              )}
+            {rowData.group.kind === "detector" &&
+              detectorIsDisabled(
+                rowData.group.target,
+                detectorIndex,
+                detectorsReadable,
+              ) && (
+                <span title="This detector is switched off, so it raises no events and this rule has nothing to act on. Switch it on in Anomaly detection, or point the rule at one that is on.">
+                  <Chip color="warning" size="condensed">
+                    Detector off
+                  </Chip>
+                </span>
+              )}
+            {rowData.group.kind === "detector" &&
+              detectorStatus(
+                rowData.group.target,
+                detectorIndex,
+                detectorsReadable,
+              ) === "missing" && (
+                <span title="This detector was deleted or re-created under a new id, so this rule matches nothing. Edit it to choose the detector it should use now, or delete it.">
+                  <Chip color="critical" size="condensed">
+                    Detector not found
+                  </Chip>
+                </span>
+              )}
+          </Flex>
         ),
-    },
-    {
-      id: "name",
-      header: "Event or anomaly detector",
-      accessor: "name",
-      minWidth: 300,
-      cell: ({ rowData }: { rowData: Row }) => (
-        <Flex alignItems="center" gap={8} flexWrap="wrap">
-          <Text>{rowData.name}</Text>
-          {rowData.group.kind === "detector" && (
-            <Chip color="neutral" size="condensed">
-              Detector
+      },
+      {
+        id: "default",
+        header: "Severity",
+        accessor: (row: Row) => row.group.default?.severity ?? "",
+        cell: ({ rowData }: { rowData: Row }) =>
+          rowData.group.default ? (
+            <RuleSeverity
+              ruleType={rowData.group.default.rule_type}
+              severity={rowData.group.default.severity}
+              thresholdBounds={rowData.group.default.threshold_bounds}
+            />
+          ) : (
+            <Chip color="warning" size="condensed">
+              No rule
             </Chip>
-          )}
-          {rowData.group.kind === "event" &&
-            rowData.group.match !== undefined &&
-            rowData.group.match !== "exact" && (
-              <span title="Matches every event whose name fits this pattern, ignoring case">
-                <Chip color="primary" size="condensed">
-                  Pattern
-                </Chip>
-              </span>
-            )}
-          {rowData.group.kind === "detector" &&
-            detectorIsDisabled(
-              rowData.group.target,
-              detectors,
-              detectorsReadable,
-            ) && (
-              <span title="This detector is switched off, so it raises no events and this rule has nothing to act on. Switch it on in Anomaly detection, or point the rule at one that is on.">
-                <Chip color="warning" size="condensed">
-                  Detector off
-                </Chip>
-              </span>
-            )}
-          {rowData.group.kind === "detector" &&
-            detectorStatus(
-              rowData.group.target,
-              detectors,
-              detectorsReadable,
-            ) === "missing" && (
-              <span title="This detector was deleted or re-created under a new id, so this rule matches nothing. Edit it to choose the detector it should use now, or delete it.">
-                <Chip color="critical" size="condensed">
-                  Detector not found
-                </Chip>
-              </span>
-            )}
-        </Flex>
-      ),
-    },
-    {
-      id: "default",
-      header: "Severity",
-      accessor: (row: Row) => row.group.default?.severity ?? "",
-      cell: ({ rowData }: { rowData: Row }) =>
-        rowData.group.default ? (
-          <RuleSeverity
-            ruleType={rowData.group.default.rule_type}
-            severity={rowData.group.default.severity}
-            thresholdBounds={rowData.group.default.threshold_bounds}
-          />
-        ) : (
-          <Chip color="warning" size="condensed">
-            No rule
-          </Chip>
-        ),
-    },
-    {
-      id: "exceptions",
-      header: "Exceptions",
-      accessor: (row: Row) => row.group.exceptions.length,
-    },
-    {
-      id: "actions",
-      header: "",
-      accessor: (row: Row) => row.key,
-      minWidth: 300,
-      cell: ({ rowData }: { rowData: Row }) => {
-        const def = rowData.group.default;
-        return (
-          <Flex gap={8} flexWrap="nowrap">
-            {def ? (
-              <Button
-                variant="default"
-                disabled={busy}
-                onClick={() => setEditor({ kind: "default", editing: def })}
-              >
-                Edit
-              </Button>
-            ) : (
+          ),
+      },
+      {
+        id: "exceptions",
+        header: "Exceptions",
+        accessor: (row: Row) => row.group.exceptions.length,
+      },
+      {
+        id: "actions",
+        header: "",
+        accessor: (row: Row) => row.key,
+        minWidth: 300,
+        cell: ({ rowData }: { rowData: Row }) => {
+          const def = rowData.group.default;
+          return (
+            <Flex gap={8} flexWrap="nowrap">
+              {def ? (
+                <Button
+                  variant="default"
+                  disabled={busy}
+                  onClick={() => setEditor({ kind: "default", editing: def })}
+                >
+                  Edit
+                </Button>
+              ) : (
+                <Button
+                  variant="default"
+                  disabled={busy}
+                  onClick={() =>
+                    setEditor({
+                      kind: "default",
+                      editing: null,
+                      target: targetOf(rowData.group),
+                    })
+                  }
+                >
+                  Set severity
+                </Button>
+              )}
               <Button
                 variant="default"
                 disabled={busy}
                 onClick={() =>
                   setEditor({
-                    kind: "default",
+                    kind: "exception",
                     editing: null,
                     target: targetOf(rowData.group),
                   })
                 }
               >
-                Set severity
+                <Button.Prefix>
+                  <PlusIcon />
+                </Button.Prefix>
+                Exception
               </Button>
-            )}
-            <Button
-              variant="default"
-              disabled={busy}
-              onClick={() =>
-                setEditor({
-                  kind: "exception",
-                  editing: null,
-                  target: targetOf(rowData.group),
-                })
-              }
-            >
-              <Button.Prefix>
-                <PlusIcon />
-              </Button.Prefix>
-              Exception
-            </Button>
-            {def && (
-              <Menu>
-                <Menu.Trigger>
-                  <Button variant="default" aria-label="More actions">
-                    <Button.Prefix>
-                      <DotMenuIcon />
-                    </Button.Prefix>
-                  </Button>
-                </Menu.Trigger>
-                <Menu.Content>
-                  <Menu.Item
-                    onSelect={() =>
-                      setDeleting({ rule: def, label: rowData.name })
-                    }
-                    disabled={busy}
-                  >
-                    <Menu.Prefix>
-                      <DeleteIcon />
-                    </Menu.Prefix>
-                    Delete rule
-                  </Menu.Item>
-                </Menu.Content>
-              </Menu>
-            )}
-          </Flex>
-        );
+              {def && (
+                <Menu>
+                  <Menu.Trigger>
+                    <Button variant="default" aria-label="More actions">
+                      <Button.Prefix>
+                        <DotMenuIcon />
+                      </Button.Prefix>
+                    </Button>
+                  </Menu.Trigger>
+                  <Menu.Content>
+                    <Menu.Item
+                      onSelect={() =>
+                        setDeleting({ rule: def, label: rowData.name })
+                      }
+                      disabled={busy}
+                    >
+                      <Menu.Prefix>
+                        <DeleteIcon />
+                      </Menu.Prefix>
+                      Delete rule
+                    </Menu.Item>
+                  </Menu.Content>
+                </Menu>
+              )}
+            </Flex>
+          );
+        },
       },
-    },
-  ];
+    ],
+    [busy, toggleLatest, setEditor, detectorIndex, detectorsReadable],
+  );
 
   return (
     <Flex flexDirection="column" gap={16}>
@@ -604,10 +626,9 @@ export const RulesTree = ({
         <QuickstartWizard
           rules={rules}
           registry={registry}
+          columns={discoveryColumns}
           detectorName={detectorName}
-          detectorKnown={(id) =>
-            detectorsReadable && detectorStatus(id, detectors, true) === "found"
-          }
+          detectorKnown={detectorKnown}
           persist={persist}
           onClose={() => setQuickstart(false)}
         />

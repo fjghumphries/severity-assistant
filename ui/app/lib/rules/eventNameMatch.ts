@@ -23,8 +23,6 @@ export const MIN_PATTERN_LENGTH = 3;
 export const matchOf = (rule: Pick<Rule, "event_name_match">): EventNameMatch =>
   rule.event_name_match ?? "exact";
 
-export const isPatternMatch = (m: EventNameMatch): boolean => m !== "exact";
-
 /** Does an event name satisfy a rule's target text under that match type? */
 export function eventNameMatches(
   match: EventNameMatch,

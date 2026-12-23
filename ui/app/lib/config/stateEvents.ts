@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type MutableRefObject, useEffect, useRef } from "react";
 
 /**
  * `useAppState` is a plain fetch-on-mount hook, not a shared cache: a component that stays mounted
@@ -18,39 +18,46 @@ export function notifyStateChanged(key: string): void {
   }
 }
 
+/** The newest value in a ref, so a long-lived listener never calls a stale callback. */
+export function useLatest<T>(value: T): MutableRefObject<T> {
+  const ref = useRef(value);
+  useEffect(() => {
+    ref.current = value;
+  });
+  return ref;
+}
+
+function useRefetchOnMatch(
+  target: string,
+  exact: boolean,
+  refetch: () => unknown,
+): void {
+  const latest = useLatest(refetch);
+  useEffect(() => {
+    const onChange = (e: Event) => {
+      const key = (e as CustomEvent<string>).detail;
+      if (
+        typeof key === "string" &&
+        (exact ? key === target : key.startsWith(target))
+      )
+        void latest.current();
+    };
+    window.addEventListener(EVENT, onChange);
+    return () => window.removeEventListener(EVENT, onChange);
+  }, [target, exact, latest]);
+}
+
 /** Like `useRefetchOnStateChange`, for every key that starts with `prefix` (all profiles' rules). */
 export function useRefetchOnStatePrefix(
   prefix: string,
   refetch: () => unknown,
 ): void {
-  const latest = useRef(refetch);
-  useEffect(() => {
-    latest.current = refetch;
-  });
-  useEffect(() => {
-    const onChange = (e: Event) => {
-      const key = (e as CustomEvent<string>).detail;
-      if (typeof key === "string" && key.startsWith(prefix))
-        void latest.current();
-    };
-    window.addEventListener(EVENT, onChange);
-    return () => window.removeEventListener(EVENT, onChange);
-  }, [prefix]);
+  useRefetchOnMatch(prefix, false, refetch);
 }
 
 export function useRefetchOnStateChange(
   key: string,
   refetch: () => unknown,
 ): void {
-  const latest = useRef(refetch);
-  useEffect(() => {
-    latest.current = refetch;
-  });
-  useEffect(() => {
-    const onChange = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === key) void latest.current();
-    };
-    window.addEventListener(EVENT, onChange);
-    return () => window.removeEventListener(EVENT, onChange);
-  }, [key]);
+  useRefetchOnMatch(key, true, refetch);
 }

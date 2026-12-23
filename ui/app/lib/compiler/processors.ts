@@ -3,17 +3,22 @@
  * (updated for D19/D20)". Each function is pure and side-effect free.
  */
 
-import { DefaultSeverity, SecurityContextSetting } from "../types/registry";
-import { RoleRegistry } from "../types/registry";
+import {
+  DefaultSeverity,
+  RoleRegistry,
+  SecurityContextSetting,
+} from "../types/registry";
 import { Rule } from "../types/rule";
 import {
   buildMatcher,
   dqlStringLiteral,
   ruleTarget,
+  RuleTarget,
   TargetFamily,
 } from "./keys";
 import { allBoundsSet, parseBounds } from "../rules/bounds";
-import { Processor } from "./types";
+import { APP_NAME, processorId, TEMP } from "./names";
+import { PipelineValue, Processor } from "./types";
 import {
   describeBands,
   describeFallback,
@@ -71,7 +76,8 @@ export interface DefaultGroup {
   family: TargetFamily;
   /** The Grail field the lookup reads: `event.name` or `dt.settings.object_id`. */
   field: string;
-  rules: Rule[];
+  /** Each rule with its target, resolved once here so later steps do not recompute it. */
+  entries: { rule: Rule; target: RuleTarget }[];
 }
 
 /** Partitions keyed Defaults into at most two groups: by event name and by anomaly detector. */
@@ -83,9 +89,9 @@ export function groupDefaultsByTarget(defaultsKeyed: Rule[]): DefaultGroup[] {
     const group = map.get(target.family) ?? {
       family: target.family,
       field: target.field,
-      rules: [],
+      entries: [],
     };
-    group.rules.push(rule);
+    group.entries.push({ rule, target });
     map.set(target.family, group);
   }
   // Deterministic order -- correctness does not depend on it (D15/D19).
@@ -136,7 +142,7 @@ export function buildPatternDefaultProcessor(
   destinationField: string,
 ): Processor {
   return dqlProcessor(
-    `sevassist_pattern_${rule.rule_id}`,
+    processorId.pattern(rule.rule_id),
     withPrefix(
       `set severity ${rule.severity ?? ""} for ${describeTarget(rule)}`,
     ),
@@ -148,10 +154,10 @@ export function buildPatternDefaultProcessor(
 export function buildDefaultThresholdProcessor(
   rule: Rule,
   registry: RoleRegistry,
-  destinationField = "dt.temp.sev_default_num",
+  destinationField: string = TEMP.defaultNum,
 ): Processor {
   return dqlProcessor(
-    `sevassist_threshold_${rule.rule_id}`,
+    processorId.threshold(rule.rule_id),
     withPrefix(
       `set severity for ${describeTarget(rule)}${describeWhen(rule, registry)}, ${THRESHOLD_SOURCE} (${describeBands(rule)})`,
     ),
@@ -173,13 +179,10 @@ export function buildInlineLookupProcessor(
   // means every key within a group is already distinct, so no key can appear under two
   // severities.
   const bySeverity = new Map<string, string[]>();
-  for (const rule of group.rules) {
-    const target = ruleTarget(rule);
-    if (!target) continue; // should not happen: Defaults always have a target
-    const key = target.value;
+  for (const { rule, target } of group.entries) {
     const severity = rule.severity ?? "";
     const keys = bySeverity.get(severity) ?? [];
-    keys.push(key);
+    keys.push(target.value);
     bySeverity.set(severity, keys);
   }
 
@@ -190,15 +193,15 @@ export function buildInlineLookupProcessor(
 
   const by = group.family === "DET" ? "anomaly detector" : "event name";
   const idBy = group.family === "DET" ? "detector" : "event_name";
-  const n = group.rules.length;
-  const shown = group.rules
+  const n = group.entries.length;
+  const shown = group.entries
     .slice(0, 3)
-    .map((r) =>
+    .map(({ rule: r }) =>
       group.family === "DET" ? r.name || r.detector_id : r.event_name,
     )
     .join(", ");
   return lookupProcessor(
-    `sevassist_default_by_${idBy}`,
+    processorId.defaultBy(idBy),
     withPrefix(
       `set severity by ${by} for ${n} rule${n === 1 ? "" : "s"} (${shown}${n > 3 ? `, +${n - 3} more` : ""})`,
     ),
@@ -214,12 +217,12 @@ export function buildInlineLookupProcessor(
 
 export function buildDefaultCombinerProcessor(): Processor {
   return dqlProcessor(
-    "sevassist_default_combine",
+    processorId.defaultCombine,
     withPrefix(
       "pick the rule severity: the event-name or detector match, otherwise the threshold rule",
     ),
     "true",
-    "fieldsAdd dt.temp.sev_default = coalesce(dt.temp.sev_default_keyed, dt.temp.sev_default_num)",
+    `fieldsAdd ${TEMP.default} = coalesce(${TEMP.defaultKeyed}, ${TEMP.defaultNum})`,
   );
 }
 
@@ -235,7 +238,7 @@ export function buildExceptionProcessor(
   // The id deliberately does NOT carry `order`: execution order comes from the processor array
   // (docs/01 section 6), so keeping the id stable makes a pure reorder show up as
   // `orderChanged` with zero adds/removes instead of remove+add of every shifted exception.
-  const id = `sevassist_exception_${rule.rule_id}`;
+  const id = processorId.exception(rule.rule_id);
   const what =
     rule.rule_type === "threshold"
       ? `set severity ${THRESHOLD_SOURCE} (${describeBands(rule)})`
@@ -250,10 +253,10 @@ export function buildExceptionProcessor(
       id,
       description,
       matcher,
-      buildThresholdScript(rule, "dt.temp.sev_exception"),
+      buildThresholdScript(rule, TEMP.exception),
     );
   }
-  const script = `fieldsAdd dt.temp.sev_exception = ${dqlStringLiteral(rule.severity ?? "")}`;
+  const script = `fieldsAdd ${TEMP.exception} = ${dqlStringLiteral(rule.severity ?? "")}`;
   return dqlProcessor(id, description, matcher, script);
 }
 
@@ -273,27 +276,27 @@ export function buildFinalCombinerProcessor(
   // ("exception" / "default" / "unmatched") and the severity the event arrived with. The original
   // must be captured before event.severity is overwritten below.
   const lines = [
-    "fieldsAdd dt.temp.sev_final = toLong(coalesce(dt.temp.sev_exception, dt.temp.sev_default))",
+    `fieldsAdd ${TEMP.final} = toLong(coalesce(${TEMP.exception}, ${TEMP.default}))`,
     "fieldsAdd sa.original_severity = event.severity",
-    'fieldsAdd sa.source = if(isNotNull(dt.temp.sev_exception), "exception", else: if(isNotNull(dt.temp.sev_default), "default", else: "unmatched"))',
+    `fieldsAdd sa.source = if(isNotNull(${TEMP.exception}), "exception", else: if(isNotNull(${TEMP.default}), "default", else: "unmatched"))`,
   ];
 
   if (defaultSeverity.mode === "leave") {
     lines.push(
-      `fieldsAdd ${target} = if(isNull(dt.temp.sev_final), event.severity, else: dt.temp.sev_final)`,
+      `fieldsAdd ${target} = if(isNull(${TEMP.final}), event.severity, else: ${TEMP.final})`,
     );
   } else {
     const value = dqlStringLiteral(defaultSeverity.value ?? "");
     lines.push(
-      `fieldsAdd ${target} = coalesce(dt.temp.sev_final, toLong(${value}))`,
+      `fieldsAdd ${target} = coalesce(${TEMP.final}, toLong(${value}))`,
     );
     if (defaultSeverity.mode === "flag") {
-      lines.push("fieldsAdd sa.unmatched = isNull(dt.temp.sev_final)");
+      lines.push(`fieldsAdd sa.unmatched = isNull(${TEMP.final})`);
     }
   }
 
   return dqlProcessor(
-    "sevassist_apply_severity",
+    processorId.applySeverity,
     withPrefix(
       `write event.severity from the last matching exception, otherwise the rule; events matching neither ${describeFallback(defaultSeverity)}`,
     ),
@@ -306,8 +309,6 @@ export function buildFinalCombinerProcessor(
 // Security context stage
 // ---------------------------------------------------------------------------
 
-export const SECURITY_CONTEXT_PROCESSOR_ID = "sevassist_security_context";
-
 /** One processor in the `securityContext` stage, or null when the app is not managing it. */
 export function buildSecurityContextProcessor(
   setting: SecurityContextSetting | undefined,
@@ -319,13 +320,13 @@ export function buildSecurityContextProcessor(
       ? ({ type: "field", field: { sourceFieldName: v } } as const)
       : ({ type: "constant", constant: v } as const);
   return {
-    id: SECURITY_CONTEXT_PROCESSOR_ID,
+    id: processorId.securityContext,
     type: "securityContext",
     enabled: true,
     description:
       setting.mode === "field"
-        ? `Severity Assistant: set dt.security_context from ${v}`
-        : `Severity Assistant: set dt.security_context to "${v}"`,
+        ? `${APP_NAME}: set dt.security_context from ${v}`
+        : `${APP_NAME}: set dt.security_context to "${v}"`,
     matcher: "true",
     securityContext: { value },
   };
@@ -339,8 +340,8 @@ export function pipelineSkeleton(
   processors: Processor[],
   customId: string,
   securityContext: Processor[] = [],
-  displayName = "Severity Assistant (generated -- do not edit)",
-): import("./types").PipelineValue {
+  displayName = `${APP_NAME} (generated -- do not edit)`,
+): PipelineValue {
   return {
     customId,
     displayName,

@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { errorText } from "../../lib/errorText";
+import React, { useMemo, useState } from "react";
 
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
@@ -18,100 +19,17 @@ import { resetAppState } from "../../lib/config/appReset";
 import { Prose } from "../../components/Prose";
 import { AppTable } from "../../components/AppTable";
 import { useFlowStatus } from "../../lib/config/FlowStatus";
-import { clearProfileRules } from "../../lib/config/profileCleanup";
-import { notifyStateChanged } from "../../lib/config/stateEvents";
-import { useAllRules } from "../../lib/config/useAllRules";
-import { listProfiles, rulesKeyFor } from "../../lib/config/profiles";
+import { useFleetData } from "../../lib/config/FleetData";
+import { listProfiles } from "../../lib/config/profiles";
 import { filterByProfileName } from "../../lib/fleet/fleet";
-import {
-  describeWriteError,
-  readPipelineIndex,
-  readRouting,
-} from "../../lib/deploy/pipelineApi";
 import { uninstallPipeline } from "../../lib/deploy/uninstall";
 import { describeRouteState } from "../../lib/deploy/routing";
+import { StatusLine, type StatusMessage } from "../../components/StatusLine";
+import { ClearRulesDialog } from "./ClearRulesDialog";
+import { resetBlockedMessage, resetMessage } from "./resetMessage";
 import type { RoleRegistry } from "../../lib/types/registry";
 
 const CONFIRM_WORD = "RESET";
-
-/**
- * Confirms and runs "delete all rules" for one profile. Empties the rules but keeps the profile: its
- * matcher, fallback severity and pipeline stay, so a large rule set can be started over without
- * recreating anything around it. Deployed processors are unaffected until the next deploy, which is
- * what makes this safe to offer.
- */
-const ClearRulesDialog = ({
-  target,
-  total,
-  onClose,
-  onDone,
-}: {
-  target: { id: string; name: string } | null;
-  total: number;
-  onClose: () => void;
-  onDone: (note: { ok: boolean; text: string }) => void;
-}) => {
-  const [working, setWorking] = useState(false);
-
-  const clear = () => {
-    if (!target) return;
-    setWorking(true);
-    clearProfileRules(target.id)
-      .then(() => {
-        notifyStateChanged(rulesKeyFor(target.id));
-        onDone({
-          ok: true,
-          text: `Rules deleted in "${target.name}". The deployed pipeline still has the old ones until you deploy again.`,
-        });
-      })
-      .catch((e: Error) =>
-        onDone({
-          ok: false,
-          text: `Could not delete the rules in "${target.name}": ${e.message}`,
-        }),
-      )
-      .finally(() => {
-        setWorking(false);
-        onClose();
-      });
-  };
-
-  return (
-    <Modal
-      title={`Delete all rules in "${target?.name ?? ""}"?`}
-      show={target !== null}
-      size="small"
-      onDismiss={() => !working && onClose()}
-      footer={
-        <Flex gap={8}>
-          <Button
-            variant="accent"
-            color="critical"
-            disabled={working}
-            onClick={clear}
-          >
-            {working ? "Deleting..." : `Delete ${total} rules`}
-          </Button>
-          <Button variant="emphasized" disabled={working} onClick={onClose}>
-            Cancel
-          </Button>
-        </Flex>
-      }
-    >
-      <Flex flexDirection="column" gap={12}>
-        <Text>
-          Deletes every rule and exception in this profile. This cannot be
-          undone. The profile, its matcher and its pipeline stay.
-        </Text>
-        <Text>
-          <Strong>Events keep their severity</Strong> until you deploy again. An
-          empty deploy gives every event the &quot;when no rule matches&quot;
-          setting.
-        </Text>
-      </Flex>
-    </Modal>
-  );
-};
 
 interface Row {
   id: string;
@@ -135,70 +53,45 @@ interface ResetRow extends Row {
  */
 export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
   const { refresh: refreshFlowStatus } = useFlowStatus();
-  const [rows, setRows] = useState<Row[] | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [working, setWorking] = useState(false);
   const [alsoUninstall, setAlsoUninstall] = useState(true);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<StatusMessage | null>(null);
   const [query, setQuery] = useState("");
   const [clearTarget, setClearTarget] = useState<{
     id: string;
     name: string;
   } | null>(null);
-  const [clearNote, setClearNote] = useState<{
-    ok: boolean;
-    text: string;
-  } | null>(null);
+  const [clearNote, setClearNote] = useState<StatusMessage | null>(null);
   // One read for every profile's rules, instead of one per row.
-  const { data: allRules, refetch: refetchRules } = useAllRules(registry);
+  const { rules: allRules, refetchRules } = useFleetData();
 
   const profiles = useMemo(() => listProfiles(registry), [registry]);
 
-  const load = useCallback(async () => {
-    const [pipelines, routing] = await Promise.allSettled([
-      readPipelineIndex(),
-      readRouting(),
-    ]);
-    const index = pipelines.status === "fulfilled" ? pipelines.value : null;
-    const entries =
-      routing.status === "fulfilled"
-        ? routing.value.value.routingEntries
-        : null;
-    setRows(
-      profiles.map((p) => {
-        const customId = p.isDefault
-          ? registry.pipelineCustomId
-          : (registry.profiles?.find((x) => x.id === p.id)?.pipelineCustomId ??
-            "");
-        const objectId = index?.get(customId);
-        const state =
-          objectId && entries
-            ? describeRouteState(
-                entries.map((e) => ({
-                  ...e,
-                  description: "",
-                  pipelineType: "custom",
-                })),
-                objectId,
-              ).state
-            : null;
-        return {
-          id: p.id,
-          name: p.name,
-          pipelineCustomId: customId,
-          deployed: Boolean(objectId),
-          routeIsLive: state === "live",
-        };
-      }),
-    );
-  }, [profiles, registry]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // Whether each profile's pipeline is deployed and its route live, from the shared tenant read.
+  const { tenant } = useFleetData();
+  const rows: Row[] | null = useMemo(() => {
+    if (!tenant) return null;
+    return profiles.map((p) => {
+      const customId = p.isDefault
+        ? registry.pipelineCustomId
+        : (registry.profiles?.find((x) => x.id === p.id)?.pipelineCustomId ??
+          "");
+      const objectId = tenant.pipelines?.get(customId);
+      const state =
+        objectId && tenant.routing
+          ? describeRouteState(tenant.routing, objectId).state
+          : null;
+      return {
+        id: p.id,
+        name: p.name,
+        pipelineCustomId: customId,
+        deployed: Boolean(objectId),
+        routeIsLive: state === "live",
+      };
+    });
+  }, [profiles, registry, tenant]);
 
   const deployedCount = rows?.filter((r) => r.deployed).length ?? 0;
 
@@ -310,51 +203,21 @@ export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
             await uninstallPipeline(row.pipelineCustomId);
             removed.push(row.name);
           } catch (e) {
-            setMessage({
-              ok: false,
-              text: `Nothing was reset. Uninstalling "${row.name}" failed: ${describeWriteError(e)}. ${
-                removed.length > 0
-                  ? `Already removed: ${removed.join(", ")}.`
-                  : "Nothing was removed."
-              } Fix that or untick the option, then try again.`,
-            });
-            void load();
+            setMessage(resetBlockedMessage(row.name, errorText(e), removed));
             refreshFlowStatus();
             return;
           }
         }
       }
       const outcome = await resetAppState(profiles.map((p) => p.id));
-      if (outcome.failed.length > 0) {
-        setMessage({
-          ok: false,
-          text: `Reset incomplete: ${outcome.failed.length} of ${
-            outcome.failed.length +
-            outcome.deleted.length +
-            outcome.cleared.length
-          } settings could not be removed (${outcome.failed[0].message}).`,
-        });
-      } else {
-        setMessage({
-          ok: true,
-          text:
-            outcome.cleared.length > 0
-              ? "Settings emptied. Deleting the keys outright needs the state:app-states:delete permission -- restart the dev server to grant it. Reload the app to start fresh."
-              : `Every setting and rule set has been deleted${
-                  removed.length > 0
-                    ? `, and ${removed.length} pipeline${removed.length === 1 ? "" : "s"} and ${removed.length === 1 ? "its route" : "their routes"} removed from the tenant`
-                    : ""
-                }. Reload the app to start fresh.`,
-        });
-      }
+      setMessage(resetMessage(outcome, removed));
       setResetOpen(false);
       setConfirmText("");
-      void load();
       refreshFlowStatus();
     } catch (e) {
       setMessage({
         ok: false,
-        text: e instanceof Error ? e.message : String(e),
+        text: errorText(e),
       });
     } finally {
       setWorking(false);
@@ -385,12 +248,7 @@ export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
             placeholder="Filter by profile name"
             aria-label="Filter profiles by name"
           />
-          {clearNote && (
-            <Flex alignItems="center" gap={8}>
-              {!clearNote.ok && <CriticalIcon />}
-              <Text>{clearNote.text}</Text>
-            </Flex>
-          )}
+          {clearNote && <StatusLine message={clearNote} small />}
           <AppTable data={tableRows} columns={columns} fullWidth>
             <AppTable.Pagination
               defaultPageSize={10}
@@ -433,12 +291,7 @@ export const DangerZone = ({ registry }: { registry: RoleRegistry }) => {
         </Button>
       </Flex>
 
-      {message && (
-        <Flex alignItems="center" gap={8}>
-          {!message.ok && <CriticalIcon />}
-          <Paragraph>{message.text}</Paragraph>
-        </Flex>
-      )}
+      {message && <StatusLine message={message} />}
 
       <Modal
         title="Reset the app?"

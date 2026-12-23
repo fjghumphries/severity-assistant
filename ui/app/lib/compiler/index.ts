@@ -2,7 +2,6 @@ export { compile } from "./compile";
 export type {
   CompileResult,
   CompileStats,
-  CompilerOptions,
   PipelineValue,
   PipelineStage,
   Processor,
